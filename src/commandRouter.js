@@ -4,6 +4,34 @@ import { isWeakAnswer, unknownReply } from './fallbackReply.js'
 import { formatRoomMessages } from './messageStore.js'
 import { ensureFriendlyPlainText } from './plainText.js'
 
+function createTestToneBase64({ durationMs = 700, frequency = 660, sampleRate = 8000 } = {}) {
+  const samples = Math.floor(sampleRate * durationMs / 1000)
+  const dataSize = samples * 2
+  const buffer = Buffer.alloc(44 + dataSize)
+
+  buffer.write('RIFF', 0)
+  buffer.writeUInt32LE(36 + dataSize, 4)
+  buffer.write('WAVE', 8)
+  buffer.write('fmt ', 12)
+  buffer.writeUInt32LE(16, 16)
+  buffer.writeUInt16LE(1, 20)
+  buffer.writeUInt16LE(1, 22)
+  buffer.writeUInt32LE(sampleRate, 24)
+  buffer.writeUInt32LE(sampleRate * 2, 28)
+  buffer.writeUInt16LE(2, 32)
+  buffer.writeUInt16LE(16, 34)
+  buffer.write('data', 36)
+  buffer.writeUInt32LE(dataSize, 40)
+
+  for (let index = 0; index < samples; index += 1) {
+    const envelope = Math.sin(Math.PI * index / samples)
+    const value = Math.round(Math.sin(2 * Math.PI * frequency * index / sampleRate) * 12000 * envelope)
+    buffer.writeInt16LE(value, 44 + index * 2)
+  }
+
+  return buffer.toString('base64')
+}
+
 const HELP_TEXT = [
   '我是杨进(Bot)，可以协助处理这些事项：',
   '1. @杨进(Bot) 总结群消息、提取会议纪要',
@@ -37,6 +65,14 @@ export async function routeCommand({ text, roomTopic, speaker, metadata = {} }) 
 
   if (!cleanText || /^(帮助|help|菜单)$/i.test(cleanText)) {
     return HELP_TEXT
+  }
+
+  if (/^(测试语音|语音测试|voice test|audio test)$/i.test(cleanText)) {
+    return {
+      audioBase64: createTestToneBase64(),
+      name: 'wechat-hermes-bot-test.wav',
+      text: 'test audio',
+    }
   }
 
   if (/总结|汇总|回顾|纪要/.test(cleanText)) {

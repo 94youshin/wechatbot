@@ -168,6 +168,8 @@ CALLBACK_CORRELATION_ID: uuid
 
 ## Hermes 语音回复格式
 
+群里发送 `@杨进(Bot) 测试语音` 或 `@杨进(Bot) 语音测试`，机器人会直接发送一段本地生成的短音频，用于验证微信发送链路是否可用。该命令不经过 Hermes。
+
 如果 Hermes 返回的是语音，回调 payload 中保留 `correlationId`，并携带以下任意一种字段，机器人会优先发送语音；没有语音字段时仍按文本回复处理。
 
 ```json
