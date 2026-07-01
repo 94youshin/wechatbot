@@ -8,12 +8,14 @@ function buildAgentMessage({ latest, context, metadata, mode }) {
     `你是杨进(Bot)，正在处理来自${sourceLabel}的请求。`,
     '请以 agent 方式处理任务：如果已加载相关 skills 或工具，应优先判断是否需要调用工具完成任务，不要只做普通聊天回答。',
     `输出内容要简洁、准确，适合直接发回${sourceLabel}。`,
+    '输出格式要求：只使用普通文本，不要使用 Markdown，不要使用 #、**、```、表格、引用块或链接语法。',
+    '可以使用少量表情符号增强可读性，例如 ✅、📌、🔎、⚠️、🛠️。',
     '不要编造事实；如果缺少必要信息，请明确说明需要补充什么。',
     '不要自行调用 HTTP POST 或 webhook 回调工具。最终结果会由 Hermes Gateway 的 deliver 机制投递给机器人。',
   ]
 
   if (mode === 'summary') {
-    lines.push('当前任务偏向消息总结，请按“主要结论、关键事项、风险问题、后续动作”组织。')
+    lines.push('当前任务偏向消息总结，请用普通文本按“主要结论、关键事项、风险问题、后续动作”组织。')
   }
   if (mode === 'todo') {
     lines.push('当前任务偏向待办提取，请尽量包含事项、负责人、时间、状态。')
@@ -43,21 +45,18 @@ function buildWebhookPayload({ messages, metadata, mode }) {
     event_type: 'wechat.message',
     source: 'wechat-hermes-bot',
     createdAt: new Date().toISOString(),
-
-    // Hermes webhook prompts usually use {message}; keep the full agent task here.
     message: agentMessage,
     userMessage: latest?.content || '',
     context,
     messages,
     mode,
-
+    outputFormat: 'plain_text_with_emoji',
     agent: {
       enabled: config.hermes.agentEnabled,
       skills: config.hermes.skills,
       toolUse: 'auto',
       responseMode: 'deliver',
     },
-
     ...metadata,
   }
 }
@@ -130,6 +129,8 @@ export async function askHermes({ userText, context = '', mode = 'chat', metadat
 
   const systemPrompt = [
     '你是一个微信工具助手，回答要简洁、准确、可直接发回微信。',
+    '输出格式要求：只使用普通文本，不要使用 Markdown，不要使用 #、**、```、表格、引用块或链接语法。',
+    '可以使用少量表情符号增强可读性，例如 ✅、📌、🔎、⚠️、🛠️。',
     '如需完成查询、生成文档、处理文件、数据库检索等任务，应优先使用已加载的 agent skills 或工具。',
     '不要自行调用 HTTP POST 或 webhook 回调工具，最终投递由 Hermes Gateway deliver 负责。',
     '不要编造事实；如果上下文不足，请明确说明需要补充的信息。',

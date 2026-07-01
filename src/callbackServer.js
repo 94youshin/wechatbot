@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import http from 'node:http'
 
 import { config } from './config.js'
+import { ensureFriendlyPlainText } from './plainText.js'
 
 const pending = new Map()
 
@@ -112,10 +113,12 @@ function pickCorrelationId(payload, rawBody, reply) {
 }
 
 function cleanReply(reply, correlationId) {
-  return String(reply || '')
+  const withoutCorrelationId = String(reply || '')
     .replace(/CALLBACK_CORRELATION_ID\s*[:：]\s*[0-9a-fA-F-]{32,36}/g, '')
     .replace(new RegExp(`correlationId["'\\s:=：]+${correlationId}`, 'g'), '')
     .trim()
+
+  return ensureFriendlyPlainText(withoutCorrelationId)
 }
 
 export function getCallbackUrl() {

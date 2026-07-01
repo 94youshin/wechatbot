@@ -33,6 +33,8 @@ systemctl --user restart hermes-gateway
 
 推荐保留 `--prompt "{message}"`，因为机器人发送给 Hermes 的 `message` 已经是完整的 agent 任务包，包含用户请求、上下文、可用 skills 和 `CALLBACK_CORRELATION_ID` 标记。
 
+机器人面向微信客户端输出普通文本，不使用 Markdown。Hermes 返回内容会在 bot 侧自动清理 `**`、代码块、表格、引用等 Markdown 标记，并保留普通换行和少量表情符号。
+
 如果当前 Hermes 版本不支持 `--deliver webhook`，请先执行：
 
 ```bash
@@ -86,7 +88,12 @@ npm start
 @杨进(Bot) 总结今天群消息
 @杨进(Bot) 提取最近待办
 @杨进(Bot) 生成本周项目周报
-@杨进(Bot) 帮我润色这段项目进展
+@杨进(Bot) 查一下代码仓库最近提交
+@杨进(Bot) 帮我 review 这次代码变更
+@杨进(Bot) 结合代码和数据库定位这个报错
+@杨进(Bot) 查询 Kubernetes 集群 Pod 状态
+@杨进(Bot) 查一下 TAPD 这个需求和相关 Bug
+@杨进(Bot) 帮我查阅 TAPD Wiki 里的部署说明
 ```
 
 ## 私聊用法
