@@ -1,16 +1,16 @@
 # WeChat Hermes Bot
 
-微信群 Hermes 工具机器人。机器人在微信群中接收 `@杨进(Bot)` 消息，转发给 Hermes Webhook，Hermes 处理完成后通过回调把结果发回原微信群。
+微信群和私聊 Hermes 工具机器人。机器人在群聊中接收 `@杨进(Bot)` 消息，在私聊中接收指定用户消息，转发给 Hermes Webhook，Hermes 处理完成后通过回调把结果发回原群或原私聊。
 
 ## 调用链路
 
 ```text
-微信群 @杨进(Bot)
+微信群 @杨进(Bot) / 指定用户私聊
   -> Wechaty 收到消息
   -> POST 到 Hermes Webhook
   -> Hermes Agent 使用订阅中声明的 skills 处理
   -> Hermes POST 回调机器人
-  -> 机器人根据 correlationId 找到原微信群并回复
+  -> 机器人根据 correlationId 找到原群或原私聊并回复
 ```
 
 ## Hermes Webhook 订阅
@@ -23,13 +23,13 @@ hermes webhook remove my-bot
 hermes webhook subscribe my-bot \
   --secret "你的HermesWebhook密钥" \
   --skills "hermes-agent,webhook-integration,humanizer,ocr-and-documents,nano-pdf,powerpoint,architecture-diagram,dameng-database" \
-  --description "杨进(Bot)微信群工具助手" \
+  --description "杨进(Bot)微信工具助手" \
   --prompt "{message}"
 
 systemctl --user restart hermes-gateway
 ```
 
-推荐保留 `--prompt "{message}"`，因为机器人发送给 Hermes 的 `message` 已经是完整的 agent 任务包，包含用户请求、群上下文、可用 skills、回调地址和 `correlationId`。
+推荐保留 `--prompt "{message}"`，因为机器人发送给 Hermes 的 `message` 已经是完整的 agent 任务包，包含用户请求、上下文、可用 skills、回调地址和 `correlationId`。
 
 ## 配置
 
@@ -42,52 +42,29 @@ cp .env.example .env
 关键配置：
 
 ```env
+BOT_ALIAS=杨进(Bot)
+ALLOWED_ROOM_TOPICS=
+ALLOWED_USERS=
+PRIVATE_CHAT_ENABLED=true
+ALLOWED_PRIVATE_USERS=杨进
+
 HERMES_API_URL=http://192.168.0.209:9443/webhooks/my-bot
 HERMES_API_STYLE=webhook
 HERMES_WEBHOOK_SECRET=你的HermesWebhook密钥
 HERMES_AGENT_ENABLED=true
 HERMES_SKILLS=hermes-agent,webhook-integration,humanizer,ocr-and-documents,nano-pdf,powerpoint,architecture-diagram,dameng-database
+
 CALLBACK_PUBLIC_URL=http://192.168.0.209:9444
 CALLBACK_PORT=9444
 CALLBACK_PATH=/hermes/callback
 ```
 
-`CALLBACK_PUBLIC_URL` 必须是 Hermes 服务器能够访问到的机器人回调地址。
-
-## Docker Compose 部署
-
-服务器 clone 代码后执行：
-
-```bash
-git clone http://100.127.25.115:10001/ai/wechatbot.git
-cd wechatbot
-export HERMES_WEBHOOK_SECRET='你的HermesWebhook密钥'
-docker compose up -d --build
-```
-
-查看日志并扫码：
-
-```bash
-docker compose logs -f
-```
-
-停止：
-
-```bash
-docker compose down
-```
-
-`docker-compose.yml` 默认：
-- 使用 `192.168.0.209:9443` 访问 Hermes Webhook；
-- 使用 `192.168.0.209:9444` 作为机器人回调地址；
-- 映射 `9444:9444`；
-- 挂载 `./data:/app/data` 保留 Wechaty 登录态。
-
-如需调整群白名单、机器人名称、skills 等配置，修改 `docker-compose.yml` 中的 `environment` 后重启：
-
-```bash
-docker compose up -d --build
-```
+说明：
+- `ALLOWED_ROOM_TOPICS` 为空表示不限制群。
+- `ALLOWED_USERS` 为空表示不限制群内用户。
+- `PRIVATE_CHAT_ENABLED=true` 后支持私聊。
+- `ALLOWED_PRIVATE_USERS` 用于指定可私聊机器人的微信昵称；默认只允许 `杨进`。
+- `CALLBACK_PUBLIC_URL` 必须是 Hermes 服务器能够访问到的机器人回调地址。
 
 ## 本地运行
 
@@ -107,6 +84,17 @@ npm start
 @杨进(Bot) 帮我润色这段项目进展
 ```
 
+## 私聊用法
+
+私聊无需 `@`，指定用户直接发送消息即可：
+
+```text
+帮助
+总结一下刚才讨论的事项
+帮我写一段项目进展
+查询一下当前任务状态
+```
+
 ## Hermes 回调格式
 
 机器人会给 Hermes payload 携带：
@@ -115,8 +103,9 @@ npm start
 {
   "correlationId": "uuid",
   "callbackUrl": "http://192.168.0.209:9444/hermes/callback",
-  "roomTopic": "微信群名称",
+  "roomTopic": "微信群名称或私聊:昵称",
   "speaker": "发送人",
+  "chatType": "room 或 private",
   "message": "完整 agent 任务包",
   "userMessage": "用户原始请求",
   "agent": {
@@ -135,4 +124,4 @@ Hermes 处理完成后回调：
 }
 ```
 
-机器人收到回调后，会把 `reply` 发回对应微信群。
+机器人收到回调后，会根据 `correlationId` 把 `reply` 发回对应微信群或私聊。

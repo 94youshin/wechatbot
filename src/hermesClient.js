@@ -3,10 +3,11 @@ import crypto from 'node:crypto'
 import { config } from './config.js'
 
 function buildAgentMessage({ latest, context, metadata, mode }) {
+  const sourceLabel = metadata?.chatType === 'private' ? '微信私聊' : '微信群'
   const lines = [
-    '你是杨进(Bot)，正在处理来自微信群的请求。',
+    `你是杨进(Bot)，正在处理来自${sourceLabel}的请求。`,
     '请以 agent 方式处理任务：如果已加载相关 skills 或工具，应优先判断是否需要调用工具完成任务，不要只做普通聊天回答。',
-    '输出内容要简洁、准确，适合直接发回微信群。',
+    `输出内容要简洁、准确，适合直接发回${sourceLabel}。`,
     '不要编造事实；如果缺少必要信息，请明确说明需要补充什么。',
   ]
 
@@ -23,7 +24,7 @@ function buildAgentMessage({ latest, context, metadata, mode }) {
     lines.push(`处理完成后，如当前 webhook 支持回调，请将结果回调到 ${metadata.callbackUrl}，并携带 correlationId=${metadata.correlationId}。`)
   }
   if (context) {
-    lines.push(`\n微信群上下文：\n${context}`)
+    lines.push(`\n${sourceLabel}上下文：\n${context}`)
   }
   lines.push(`\n用户请求：\n${latest?.content || ''}`)
 

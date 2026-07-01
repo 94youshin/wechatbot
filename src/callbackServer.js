@@ -5,12 +5,14 @@ import { config } from './config.js'
 
 const pending = new Map()
 
-export function registerPendingRequest({ correlationId, room, roomTopic, speaker, commandText }) {
+export function registerPendingRequest({ correlationId, target, room, roomTopic, speaker, commandText, chatType = 'room' }) {
   pending.set(correlationId, {
+    target: target || room,
     room,
     roomTopic,
     speaker,
     commandText,
+    chatType,
     createdAt: Date.now(),
   })
 }
@@ -122,7 +124,7 @@ export function startCallbackServer() {
       }
 
       if (reply) {
-        await pendingRequest.room.say(String(reply))
+        await pendingRequest.target.say(String(reply))
       }
       pending.delete(correlationId)
       cleanupPending()

@@ -13,15 +13,18 @@ function isAllowedUser(name) {
   return config.allowedUsers.length === 0 || config.allowedUsers.includes(name)
 }
 
+function isAllowedPrivateUser(name) {
+  if (!config.privateChatEnabled) return false
+  if (config.allowedPrivateUsers.length > 0) return config.allowedPrivateUsers.includes(name)
+  return isAllowedUser(name)
+}
+
 function escapeRegExp(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-async function getCleanCommandText(message, bot) {
+async function getCleanRoomCommandText(message, bot) {
   const text = message.text().trim()
-  const room = message.room()
-
-  if (!room) return text
 
   let mentioned = false
   try {
@@ -50,6 +53,52 @@ async function getCleanCommandText(message, bot) {
     .trim()
 }
 
+function getPrivateCommandText(message) {
+  return message.text().trim()
+}
+
+async function dispatchCommand({ target, chatType, topic, speaker, commandText }) {
+  const correlationId = crypto.randomUUID()
+
+  registerPendingRequest({
+    correlationId,
+    target,
+    roomTopic: topic,
+    speaker,
+    commandText,
+    chatType,
+  })
+
+  console.log(`[${chatType}:${topic}] ${speaker}: ${commandText}`)
+
+  const reply = await routeCommand({
+    text: commandText,
+    roomTopic: topic,
+    speaker,
+    metadata: {
+      correlationId,
+      callbackUrl: getCallbackUrl(),
+      roomTopic: topic,
+      speaker,
+      chatType,
+    },
+  })
+
+  if (reply && typeof reply === 'object' && reply.async) {
+    console.log(`Hermes accepted async request: ${reply.deliveryId}`)
+    return
+  }
+
+  if (reply && typeof reply === 'object') {
+    await target.say(reply.text)
+    return
+  }
+
+  if (reply) {
+    await target.say(reply)
+  }
+}
+
 let WechatyBuilder
 try {
   ;({ WechatyBuilder } = await import('wechaty'))
@@ -76,6 +125,8 @@ bot.on('logout', (user) => {
 })
 
 bot.on('message', async (message) => {
+  let replyTarget = null
+
   try {
     if (message.self()) return
     if (message.type() !== bot.Message.Type.Text) return
@@ -85,65 +136,63 @@ bot.on('message', async (message) => {
     const speaker = talker.name()
     const rawText = message.text().trim()
 
-    if (!room) return
+    if (room) {
+      const roomTopic = await room.topic()
+      replyTarget = room
 
-    const roomTopic = await room.topic()
-    if (!isAllowedRoom(roomTopic)) return
+      if (!isAllowedRoom(roomTopic)) return
 
+      rememberRoomMessage({
+        roomTopic,
+        speaker,
+        text: rawText,
+      })
+
+      if (!isAllowedUser(speaker)) {
+        console.log(`Ignore unauthorized room user: ${speaker}`)
+        return
+      }
+
+      const commandText = await getCleanRoomCommandText(message, bot)
+      if (!commandText) return
+
+      await dispatchCommand({
+        target: room,
+        chatType: 'room',
+        topic: roomTopic,
+        speaker,
+        commandText,
+      })
+      return
+    }
+
+    replyTarget = talker
+    if (!isAllowedPrivateUser(speaker)) {
+      console.log(`Ignore unauthorized private user: ${speaker}`)
+      return
+    }
+
+    const privateTopic = `私聊:${speaker}`
     rememberRoomMessage({
-      roomTopic,
+      roomTopic: privateTopic,
       speaker,
       text: rawText,
     })
 
-    if (!isAllowedUser(speaker)) {
-      console.log(`Ignore unauthorized user: ${speaker}`)
-      return
-    }
-
-    const commandText = await getCleanCommandText(message, bot)
+    const commandText = getPrivateCommandText(message)
     if (!commandText) return
 
-    const correlationId = crypto.randomUUID()
-    registerPendingRequest({
-      correlationId,
-      room,
-      roomTopic,
+    await dispatchCommand({
+      target: talker,
+      chatType: 'private',
+      topic: privateTopic,
       speaker,
       commandText,
     })
-
-    console.log(`[${roomTopic}] ${speaker}: ${commandText}`)
-    const reply = await routeCommand({
-      text: commandText,
-      roomTopic,
-      speaker,
-      metadata: {
-        correlationId,
-        callbackUrl: getCallbackUrl(),
-        roomTopic,
-        speaker,
-      },
-    })
-
-    if (reply && typeof reply === 'object' && reply.async) {
-      console.log(`Hermes accepted async request: ${reply.deliveryId}`)
-      return
-    }
-
-    if (reply && typeof reply === 'object') {
-      await room.say(reply.text)
-      return
-    }
-
-    if (reply) {
-      await room.say(reply)
-    }
   } catch (error) {
     console.error(error)
-    const room = message.room()
-    if (room) {
-      await room.say(`处理失败：${error.message}`)
+    if (replyTarget) {
+      await replyTarget.say(`处理失败：${error.message}`)
     }
   }
 })

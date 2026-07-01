@@ -36,7 +36,9 @@ export const config = {
   botAlias: process.env.BOT_ALIAS || '杨进(Bot)',
   allowedRoomTopics: splitList(process.env.ALLOWED_ROOM_TOPICS),
   allowedUsers: splitList(process.env.ALLOWED_USERS),
+  allowedPrivateUsers: splitList(process.env.ALLOWED_PRIVATE_USERS || '杨进'),
   requireMention: bool(process.env.REQUIRE_MENTION, true),
+  privateChatEnabled: bool(process.env.PRIVATE_CHAT_ENABLED, true),
   roomMemoryLimit: Number(process.env.ROOM_MEMORY_LIMIT || 200),
   hermes: {
     apiUrl: process.env.HERMES_API_URL || 'http://127.0.0.1:8000/v1/chat/completions',
