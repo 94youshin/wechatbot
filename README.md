@@ -1,11 +1,6 @@
 # WeChat Hermes Bot
 
-微信群 Hermes 工具机器人：
-
-- Wechaty 负责接入微信和群消息；
-- 本地路由负责权限、指令识别、群消息缓存；
-- Hermes Webhook 负责接收群消息并调用智能体；
-- Callback Server 负责接收 Hermes 处理结果，并把回复发回原微信群。
+微信群 Hermes 工具机器人。
 
 ## 调用链路
 
@@ -18,59 +13,35 @@
   -> 机器人根据 correlationId 找到原微信群并回复
 ```
 
-## 安装
-
-```powershell
-npm install
-Copy-Item .env.example .env
-```
-
 ## 配置
 
-编辑 `.env`：
+复制配置文件：
+
+```bash
+cp .env.example .env
+```
+
+关键配置：
 
 ```env
-BOT_ALIAS=助手
-HERMES_API_URL=http://100.127.27.117:9443/webhooks/my-bot
+HERMES_API_URL=http://192.168.0.209:9443/webhooks/my-bot
 HERMES_API_STYLE=webhook
 HERMES_WEBHOOK_SECRET=你的HermesWebhook密钥
-CALLBACK_PUBLIC_URL=http://你的机器人IP:3001
+CALLBACK_PUBLIC_URL=http://192.168.0.209:9444
+CALLBACK_PORT=9444
 CALLBACK_PATH=/hermes/callback
 ```
 
-`CALLBACK_PUBLIC_URL` 必须是 Hermes 服务器能够访问到的地址，不能使用 `127.0.0.1`，除非 Hermes 和机器人部署在同一台机器。
+`CALLBACK_PUBLIC_URL` 必须是 Hermes 服务器能够访问到的机器人回调地址。
 
-## 启动
-
-```powershell
-npm start
-```
-
-启动后扫码登录。建议使用小号、低频、只响应 `@`，个人微信机器人存在稳定性和账号风险。
-
-## Docker
-
-### docker compose 部署
+## Docker Compose 部署
 
 服务器 clone 代码后执行：
 
 ```bash
 git clone http://100.127.25.115:10001/ai/wechatbot.git
 cd wechatbot
-cp .env.example .env
-```
-
-编辑 `.env`，至少确认：
-
-```env
-HERMES_API_URL=http://100.127.27.117:9443/webhooks/my-bot
-HERMES_WEBHOOK_SECRET=你的HermesWebhook密钥
-CALLBACK_PUBLIC_URL=http://192.168.0.209:3001
-```
-
-启动：
-
-```bash
+export HERMES_WEBHOOK_SECRET='你的HermesWebhook密钥'
 docker compose up -d --build
 ```
 
@@ -86,26 +57,26 @@ docker compose logs -f
 docker compose down
 ```
 
-`docker-compose.yml` 默认挂载 `./data:/app/data`，用于保留 Wechaty 登录态。
+`docker-compose.yml` 默认：
 
-### docker 手动构建
+- 使用 `192.168.0.209:9443` 访问 Hermes Webhook；
+- 使用 `192.168.0.209:9444` 作为机器人回调地址；
+- 映射 `9444:9444`；
+- 挂载 `./data:/app/data` 保留 Wechaty 登录态。
 
-构建镜像：
-
-```bash
-docker build -t wechat-hermes-bot .
-```
-
-运行容器：
+如需调整群白名单、机器人名称等配置，直接修改 `docker-compose.yml` 中的 `environment` 后重启：
 
 ```bash
-docker run -d --name wechat-hermes-bot \
-  --env-file .env \
-  -p 3001:3001 \
-  wechat-hermes-bot
+docker compose up -d --build
 ```
 
-如果需要持久化 Wechaty 登录态，可以将 memory card 文件单独挂载到容器工作目录，避免每次重启都重新扫码。
+## 本地运行
+
+```bash
+npm install
+cp .env.example .env
+npm start
+```
 
 ## 群内用法
 
@@ -124,7 +95,7 @@ docker run -d --name wechat-hermes-bot \
 ```json
 {
   "correlationId": "uuid",
-  "callbackUrl": "http://机器人IP:3001/hermes/callback",
+  "callbackUrl": "http://192.168.0.209:9444/hermes/callback",
   "roomTopic": "微信群名称",
   "speaker": "发送人",
   "message": "用户消息"

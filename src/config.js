@@ -49,7 +49,7 @@ export const config = {
   callback: {
     enabled: bool(process.env.CALLBACK_ENABLED, true),
     host: process.env.CALLBACK_HOST || '0.0.0.0',
-    port: Number(process.env.CALLBACK_PORT || 3001),
+    port: Number(process.env.CALLBACK_PORT || 9444),
     publicUrl: process.env.CALLBACK_PUBLIC_URL || '',
     path: process.env.CALLBACK_PATH || '/hermes/callback',
     secret: process.env.CALLBACK_SECRET || '',

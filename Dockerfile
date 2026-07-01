@@ -20,6 +20,6 @@ COPY src ./src
 RUN mkdir -p /app/data && chown -R node:node /app
 USER node
 
-EXPOSE 3001
+EXPOSE 9444
 
 CMD ["npm", "start"]
