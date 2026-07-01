@@ -48,6 +48,25 @@ npm start
 
 启动后扫码登录。建议使用小号、低频、只响应 `@`，个人微信机器人存在稳定性和账号风险。
 
+## Docker
+
+构建镜像：
+
+```bash
+docker build -t wechat-hermes-bot .
+```
+
+运行容器：
+
+```bash
+docker run -d --name wechat-hermes-bot \
+  --env-file .env \
+  -p 3001:3001 \
+  wechat-hermes-bot
+```
+
+如果需要持久化 Wechaty 登录态，可以将 memory card 文件单独挂载到容器工作目录，避免每次重启都重新扫码。
+
 ## 群内用法
 
 ```text
