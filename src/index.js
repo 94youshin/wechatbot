@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 
 import { config } from './config.js'
+import { errorReply } from './fallbackReply.js'
 import { getCallbackUrl, registerPendingRequest, startCallbackServer } from './callbackServer.js'
 import { rememberRoomMessage } from './messageStore.js'
 import { routeCommand } from './commandRouter.js'
@@ -126,6 +127,7 @@ bot.on('logout', (user) => {
 
 bot.on('message', async (message) => {
   let replyTarget = null
+  let speaker = ''
 
   try {
     if (message.self()) return
@@ -133,7 +135,7 @@ bot.on('message', async (message) => {
 
     const room = message.room()
     const talker = message.talker()
-    const speaker = talker.name()
+    speaker = talker.name()
     const rawText = message.text().trim()
 
     if (room) {
@@ -192,7 +194,7 @@ bot.on('message', async (message) => {
   } catch (error) {
     console.error(error)
     if (replyTarget) {
-      await replyTarget.say(`处理失败：${error.message}`)
+      await replyTarget.say(errorReply({ speaker, error }))
     }
   }
 })

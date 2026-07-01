@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import http from 'node:http'
 
 import { config } from './config.js'
+import { isWeakAnswer, unknownReply } from './fallbackReply.js'
 import { ensureFriendlyPlainText } from './plainText.js'
 
 const pending = new Map()
@@ -161,7 +162,10 @@ export function startCallbackServer() {
         return
       }
 
-      const reply = cleanReply(rawReply, correlationId)
+      const cleanedReply = cleanReply(rawReply, correlationId)
+      const reply = isWeakAnswer(cleanedReply)
+        ? unknownReply({ speaker: pendingRequest.speaker, text: pendingRequest.commandText })
+        : cleanedReply
       if (reply) {
         await pendingRequest.target.say(reply)
       }
