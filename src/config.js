@@ -33,7 +33,7 @@ function bool(value, fallback = false) {
 
 export const config = {
   botName: process.env.BOT_NAME || 'wechat-hermes-bot',
-  botAlias: process.env.BOT_ALIAS || '助手',
+  botAlias: process.env.BOT_ALIAS || '杨进(Bot)',
   allowedRoomTopics: splitList(process.env.ALLOWED_ROOM_TOPICS),
   allowedUsers: splitList(process.env.ALLOWED_USERS),
   requireMention: bool(process.env.REQUIRE_MENTION, true),

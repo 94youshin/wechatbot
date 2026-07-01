@@ -3,11 +3,12 @@ import { askHermes } from './hermesClient.js'
 import { formatRoomMessages } from './messageStore.js'
 
 const HELP_TEXT = [
-  '我可以做这些事：',
-  '1. @助手 总结今天群消息',
-  '2. @助手 提取最近待办',
-  '3. @助手 生成本周项目周报',
-  '4. @助手 直接提问或让我帮你润色材料',
+  '我是杨进(Bot)，可以在群里协助处理这些事项：',
+  '1. @杨进(Bot) 总结今天群消息',
+  '2. @杨进(Bot) 提取最近待办',
+  '3. @杨进(Bot) 生成本周项目周报',
+  '4. @杨进(Bot) 梳理项目风险和后续动作',
+  '5. @杨进(Bot) 直接提问、润色材料或生成汇报口径',
 ].join('\n')
 
 function trimReply(text) {
@@ -48,18 +49,18 @@ export async function routeCommand({ text, roomTopic, speaker, metadata = {} }) 
       mode: 'todo',
       context,
       metadata,
-      userText: `${speaker} 请求：${cleanText}\n请从群上下文中提取待办事项，表述要适合直接发群里。`,
+      userText: `${speaker} 请求：${cleanText}\n请从群上下文中提取待办事项，表述要适合直接发到群里。`,
     })
     return formatAnswer(answer)
   }
 
-  if (/周报|日报|月报|进展/.test(cleanText)) {
+  if (/周报|日报|月报|进展|汇报/.test(cleanText)) {
     const context = formatRoomMessages(roomTopic, 120)
     const answer = await askHermes({
       mode: 'summary',
       context,
       metadata,
-      userText: `${speaker} 请求：${cleanText}\n请结合群上下文生成工作材料，要求正式、简洁、有成果表达。`,
+      userText: `${speaker} 请求：${cleanText}\n请结合群上下文生成工作材料，要求正式、简洁，并突出进展、成果、问题和计划。`,
     })
     return formatAnswer(answer)
   }

@@ -13,6 +13,10 @@ function isAllowedUser(name) {
   return config.allowedUsers.length === 0 || config.allowedUsers.includes(name)
 }
 
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
 async function getCleanCommandText(message, bot) {
   const text = message.text().trim()
   const room = message.room()
@@ -37,9 +41,12 @@ async function getCleanCommandText(message, bot) {
     // Some puppets do not support mentionText. Fall back to simple cleanup.
   }
 
+  const botAlias = escapeRegExp(config.botAlias)
+  const currentUserName = escapeRegExp(bot.currentUser.name())
+
   return text
-    .replace(new RegExp(`@${config.botAlias}\\s*`, 'g'), '')
-    .replace(new RegExp(`@${bot.currentUser.name()}\\s*`, 'g'), '')
+    .replace(new RegExp(`@${botAlias}\\s*`, 'g'), '')
+    .replace(new RegExp(`@${currentUserName}\\s*`, 'g'), '')
     .trim()
 }
 

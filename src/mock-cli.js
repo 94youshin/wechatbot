@@ -10,7 +10,7 @@ const speaker = '测试用户'
 const rl = readline.createInterface({ input, output, prompt: '> ' })
 
 console.log('Hermes Bot mock mode')
-console.log('输入普通群消息会进入上下文缓存；输入 @助手 指令会触发处理；输入 exit 退出。')
+console.log('输入普通群消息会进入上下文缓存；输入 @杨进(Bot) 指令会触发处理；输入 exit 退出。')
 
 rl.prompt()
 
@@ -27,8 +27,8 @@ rl.on('line', async (line) => {
 
   rememberRoomMessage({ roomTopic, speaker, text })
 
-  if (text.startsWith('@助手')) {
-    const commandText = text.replace(/^@助手\s*/, '')
+  if (text.startsWith('@杨进(Bot)')) {
+    const commandText = text.replace(/^@杨进\(Bot\)\s*/, '')
     try {
       const reply = await routeCommand({ text: commandText, roomTopic, speaker })
       console.log(`\n${reply}\n`)

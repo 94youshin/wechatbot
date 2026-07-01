@@ -8,7 +8,7 @@ services:
     restart: unless-stopped
     environment:
       BOT_NAME: /app/data/wechat-hermes-bot
-      BOT_ALIAS: "\u52a9\u624b"
+      BOT_ALIAS: "杨进(Bot)"
       ALLOWED_ROOM_TOPICS: ""
       ALLOWED_USERS: ""
       REQUIRE_MENTION: "true"
