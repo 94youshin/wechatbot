@@ -50,6 +50,46 @@ npm start
 
 ## Docker
 
+### docker compose 部署
+
+服务器 clone 代码后执行：
+
+```bash
+git clone http://100.127.25.115:10001/ai/wechatbot.git
+cd wechatbot
+cp .env.example .env
+```
+
+编辑 `.env`，至少确认：
+
+```env
+HERMES_API_URL=http://100.127.27.117:9443/webhooks/my-bot
+HERMES_WEBHOOK_SECRET=你的HermesWebhook密钥
+CALLBACK_PUBLIC_URL=http://192.168.0.209:3001
+```
+
+启动：
+
+```bash
+docker compose up -d --build
+```
+
+查看日志并扫码：
+
+```bash
+docker compose logs -f
+```
+
+停止：
+
+```bash
+docker compose down
+```
+
+`docker-compose.yml` 默认挂载 `./data:/app/data`，用于保留 Wechaty 登录态。
+
+### docker 手动构建
+
 构建镜像：
 
 ```bash
