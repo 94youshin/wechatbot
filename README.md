@@ -46,7 +46,7 @@ BOT_ALIAS=杨进(Bot)
 ALLOWED_ROOM_TOPICS=
 ALLOWED_USERS=
 PRIVATE_CHAT_ENABLED=true
-ALLOWED_PRIVATE_USERS=杨进
+ALLOWED_PRIVATE_USERS=杨进,杨进(Bot),杨进（Bot）
 
 HERMES_API_URL=http://192.168.0.209:9443/webhooks/yangj280bot
 HERMES_API_STYLE=webhook
@@ -63,7 +63,7 @@ CALLBACK_PATH=/hermes/callback
 - `ALLOWED_ROOM_TOPICS` 为空表示不限制群。
 - `ALLOWED_USERS` 为空表示不限制群内用户。
 - `PRIVATE_CHAT_ENABLED=true` 后支持私聊。
-- `ALLOWED_PRIVATE_USERS` 用于指定可私聊机器人的微信昵称；默认只允许 `杨进`。
+- `ALLOWED_PRIVATE_USERS` 用于指定可私聊机器人的微信昵称；默认兼容 `杨进`、`杨进(Bot)`、`杨进（Bot）`，中英文括号会自动归一化。
 - `CALLBACK_PUBLIC_URL` 必须是 Hermes 服务器能够访问到的机器人回调地址。
 
 ## 本地运行

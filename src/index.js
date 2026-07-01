@@ -6,17 +6,30 @@ import { getCallbackUrl, registerPendingRequest, startCallbackServer } from './c
 import { rememberRoomMessage } from './messageStore.js'
 import { routeCommand } from './commandRouter.js'
 
+function normalizeName(value) {
+  return String(value || '')
+    .replace(/（/g, '(')
+    .replace(/）/g, ')')
+    .replace(/\s+/g, '')
+    .toLowerCase()
+}
+
+function listIncludesName(list, name) {
+  const normalizedName = normalizeName(name)
+  return list.some((item) => normalizeName(item) === normalizedName)
+}
+
 function isAllowedRoom(roomTopic) {
   return config.allowedRoomTopics.length === 0 || config.allowedRoomTopics.includes(roomTopic)
 }
 
 function isAllowedUser(name) {
-  return config.allowedUsers.length === 0 || config.allowedUsers.includes(name)
+  return config.allowedUsers.length === 0 || listIncludesName(config.allowedUsers, name)
 }
 
 function isAllowedPrivateUser(name) {
   if (!config.privateChatEnabled) return false
-  if (config.allowedPrivateUsers.length > 0) return config.allowedPrivateUsers.includes(name)
+  if (config.allowedPrivateUsers.length > 0) return listIncludesName(config.allowedPrivateUsers, name)
   return isAllowedUser(name)
 }
 

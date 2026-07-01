@@ -31,12 +31,14 @@ function bool(value, fallback = false) {
   return ['1', 'true', 'yes', 'y'].includes(String(value).toLowerCase())
 }
 
+const defaultPrivateUsers = '杨进,杨进(Bot),杨进（Bot）'
+
 export const config = {
   botName: process.env.BOT_NAME || 'wechat-hermes-bot',
   botAlias: process.env.BOT_ALIAS || '杨进(Bot)',
   allowedRoomTopics: splitList(process.env.ALLOWED_ROOM_TOPICS),
   allowedUsers: splitList(process.env.ALLOWED_USERS),
-  allowedPrivateUsers: splitList(process.env.ALLOWED_PRIVATE_USERS || '杨进'),
+  allowedPrivateUsers: splitList(process.env.ALLOWED_PRIVATE_USERS || defaultPrivateUsers),
   requireMention: bool(process.env.REQUIRE_MENTION, true),
   privateChatEnabled: bool(process.env.PRIVATE_CHAT_ENABLED, true),
   roomMemoryLimit: Number(process.env.ROOM_MEMORY_LIMIT || 200),
