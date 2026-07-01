@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+APP_NAME="wechat-hermes-bot"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+RUN_DIR="${ROOT_DIR}/run"
+LOG_DIR="${ROOT_DIR}/logs"
+PID_FILE="${RUN_DIR}/${APP_NAME}.pid"
+LOG_FILE="${LOG_DIR}/${APP_NAME}.log"
+
+mkdir -p "${RUN_DIR}" "${LOG_DIR}"
+
+is_running() {
+  [[ -f "${PID_FILE}" ]] || return 1
+  local pid
+  pid="$(cat "${PID_FILE}")"
+  [[ -n "${pid}" ]] || return 1
+  kill -0 "${pid}" 2>/dev/null
+}
+
+print_status() {
+  if is_running; then
+    local pid
+    pid="$(cat "${PID_FILE}")"
+    echo "[OK] ${APP_NAME} is running"
+    echo "PID: ${pid}"
+    echo "Log: ${LOG_FILE}"
+    return 0
+  fi
+
+  echo "[WARN] ${APP_NAME} is not running"
+  if [[ -f "${PID_FILE}" ]]; then
+    echo "Stale PID file: ${PID_FILE}"
+  fi
+  return 1
+}
+
+start() {
+  if is_running; then
+    print_status
+    return 0
+  fi
+
+  if [[ -f "${PID_FILE}" ]]; then
+    rm -f "${PID_FILE}"
+  fi
+
+  cd "${ROOT_DIR}"
+
+  if [[ ! -d "node_modules" ]]; then
+    echo "[INFO] node_modules not found, running npm install..."
+    npm install
+  fi
+
+  echo "[INFO] Starting ${APP_NAME}..."
+  nohup npm start >> "${LOG_FILE}" 2>&1 &
+  echo "$!" > "${PID_FILE}"
+  sleep 1
+
+  print_status
+}
+
+stop() {
+  if ! is_running; then
+    echo "[WARN] ${APP_NAME} is not running"
+    rm -f "${PID_FILE}"
+    return 0
+  fi
+
+  local pid
+  pid="$(cat "${PID_FILE}")"
+  echo "[INFO] Stopping ${APP_NAME}, PID: ${pid}"
+  kill "${pid}" 2>/dev/null || true
+
+  for _ in {1..10}; do
+    if ! kill -0 "${pid}" 2>/dev/null; then
+      rm -f "${PID_FILE}"
+      echo "[OK] ${APP_NAME} stopped"
+      return 0
+    fi
+    sleep 1
+  done
+
+  echo "[WARN] Force stopping ${APP_NAME}, PID: ${pid}"
+  kill -9 "${pid}" 2>/dev/null || true
+  rm -f "${PID_FILE}"
+  echo "[OK] ${APP_NAME} stopped"
+}
+
+restart() {
+  stop
+  start
+}
+
+logs() {
+  local lines="${1:-120}"
+  if [[ ! -f "${LOG_FILE}" ]]; then
+    echo "[WARN] Log file not found: ${LOG_FILE}"
+    return 1
+  fi
+  tail -n "${lines}" -f "${LOG_FILE}"
+}
+
+usage() {
+  cat <<EOF
+Usage: ./scripts/botctl.sh <command>
+
+Commands:
+  start            Start ${APP_NAME}
+  stop             Stop ${APP_NAME}
+  restart          Restart ${APP_NAME}
+  status           Show service status
+  logs [lines]     Tail logs, default 120 lines
+
+Files:
+  PID: ${PID_FILE}
+  Log: ${LOG_FILE}
+EOF
+}
+
+command="${1:-}"
+case "${command}" in
+  start)
+    start
+    ;;
+  stop)
+    stop
+    ;;
+  restart)
+    restart
+    ;;
+  status)
+    print_status
+    ;;
+  logs)
+    logs "${2:-120}"
+    ;;
+  *)
+    usage
+    exit 1
+    ;;
+esac

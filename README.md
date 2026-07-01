@@ -31,17 +31,7 @@ hermes webhook subscribe yangj280bot \
 systemctl --user restart hermes-gateway
 ```
 
-推荐保留 `--prompt "{message}"`，因为机器人发送给 Hermes 的 `message` 已经是完整的 agent 任务包，包含用户请求、上下文、可用 skills 和 `CALLBACK_CORRELATION_ID` 标记。
-
 机器人面向微信客户端输出普通文本，不使用 Markdown。Hermes 返回内容会在 bot 侧自动清理 `**`、代码块、表格、引用等 Markdown 标记，并保留普通换行和少量表情符号。
-
-如果当前 Hermes 版本不支持 `--deliver webhook`，请先执行：
-
-```bash
-hermes webhook subscribe --help
-```
-
-确认 `--deliver` 支持的目标名称，再将目标配置为机器人回调地址。
 
 ## 配置
 
@@ -80,6 +70,36 @@ CALLBACK_PATH=/hermes/callback
 npm install
 npm start
 ```
+
+## 运维脚本
+
+项目提供 `scripts/botctl.sh` 用于在 Linux 服务器上启动、停止、重启、查看状态和查看日志。
+
+```bash
+# 启动服务
+./scripts/botctl.sh start
+
+# 查看服务状态
+./scripts/botctl.sh status
+
+# 查看日志，默认显示最近 120 行并持续跟踪
+./scripts/botctl.sh logs
+
+# 查看最近 300 行日志
+./scripts/botctl.sh logs 300
+
+# 重启服务
+./scripts/botctl.sh restart
+
+# 停止服务
+./scripts/botctl.sh stop
+```
+
+运行文件：
+- PID 文件：`run/wechat-hermes-bot.pid`
+- 日志文件：`logs/wechat-hermes-bot.log`
+
+首次启动时，如果未安装依赖，脚本会自动执行 `npm install`。
 
 ## 群内用法
 
