@@ -165,3 +165,36 @@ CALLBACK_CORRELATION_ID: uuid
 ```
 
 机器人收到投递后，会根据 `correlationId` 把回答发回对应微信群或私聊，并自动移除 `CALLBACK_CORRELATION_ID` 标记。
+
+## Hermes 语音回复格式
+
+如果 Hermes 返回的是语音，回调 payload 中保留 `correlationId`，并携带以下任意一种字段，机器人会优先发送语音；没有语音字段时仍按文本回复处理。
+
+```json
+{
+  "correlationId": "uuid",
+  "audioUrl": "http://192.168.0.209:9443/files/reply.mp3"
+}
+```
+
+```json
+{
+  "correlationId": "uuid",
+  "audio": {
+    "url": "http://192.168.0.209:9443/files/reply.mp3",
+    "name": "reply.mp3"
+  }
+}
+```
+
+```json
+{
+  "correlationId": "uuid",
+  "audio": {
+    "base64": "音频文件Base64内容",
+    "name": "reply.mp3"
+  }
+}
+```
+
+也兼容 `voiceUrl`、`audioBase64`、`voiceBase64`、`audioPath`、`voicePath`、`fileBox` 等字段。

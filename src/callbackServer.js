@@ -1,6 +1,8 @@
 import crypto from 'node:crypto'
 import http from 'node:http'
 
+import { FileBox } from 'file-box'
+
 import { config } from './config.js'
 import { isWeakAnswer, unknownReply } from './fallbackReply.js'
 import { ensureFriendlyPlainText } from './plainText.js'
@@ -65,6 +67,71 @@ function stringifyPayload(payload) {
   } catch {
     return String(payload || '')
   }
+}
+
+function firstValue(...values) {
+  return values.find((value) => value !== undefined && value !== null && value !== '')
+}
+
+function normalizeAudioReply(value, fallbackName = 'hermes-reply.mp3') {
+  if (!value) return null
+
+  if (typeof value === 'string') {
+    if (/^https?:\/\//i.test(value)) return { url: value, name: fallbackName }
+    if (/^data:audio\//i.test(value)) return { dataUrl: value, name: fallbackName }
+    if (/^[a-zA-Z]:[\\/]|^\//.test(value)) return { path: value, name: fallbackName }
+    return { base64: value, name: fallbackName }
+  }
+
+  if (typeof value !== 'object') return null
+  if (value.type || value.boxType) return { fileBox: value, name: fallbackName }
+
+  return {
+    url: firstValue(value.url, value.audioUrl, value.voiceUrl, value.fileUrl),
+    dataUrl: firstValue(value.dataUrl, value.dataURL),
+    base64: firstValue(value.base64, value.audioBase64, value.voiceBase64, value.data),
+    path: firstValue(value.path, value.filePath, value.audioPath, value.voicePath),
+    name: firstValue(value.name, value.filename, value.fileName, fallbackName),
+    fileBox: value.fileBox,
+  }
+}
+
+function pickAudioReply(payload) {
+  const audio = firstValue(
+    payload?.audio,
+    payload?.voice,
+    payload?.fileBox,
+    payload?.audioUrl,
+    payload?.voiceUrl,
+    payload?.audioBase64,
+    payload?.voiceBase64,
+    payload?.audioPath,
+    payload?.voicePath,
+    payload?.message?.audio,
+    payload?.message?.voice,
+    payload?.message?.fileBox,
+    payload?.data?.audio,
+    payload?.data?.voice,
+    payload?.data?.fileBox,
+    payload?.data?.audioUrl,
+    payload?.data?.voiceUrl,
+    payload?.data?.audioBase64,
+    payload?.data?.voiceBase64,
+    payload?.data?.audioPath,
+    payload?.data?.voicePath
+  )
+
+  return normalizeAudioReply(audio)
+}
+
+function createAudioFileBox(audioReply) {
+  if (!audioReply) return null
+  if (audioReply.fileBox) return FileBox.fromJSON(audioReply.fileBox)
+  if (audioReply.url) return FileBox.fromUrl(audioReply.url, audioReply.name)
+  if (audioReply.dataUrl) return FileBox.fromDataURL(audioReply.dataUrl, audioReply.name)
+  if (audioReply.base64) return FileBox.fromBase64(audioReply.base64, audioReply.name)
+  if (audioReply.path) return FileBox.fromFile(audioReply.path, audioReply.name)
+  return null
 }
 
 function pickReply(payload) {
@@ -159,6 +226,18 @@ export function startCallbackServer() {
       if (!pendingRequest) {
         response.writeHead(404, { 'Content-Type': 'application/json' })
         response.end(JSON.stringify({ error: 'unknown correlationId', correlationId }))
+        return
+      }
+
+      const audioReply = pickAudioReply(payload)
+      const audioFileBox = createAudioFileBox(audioReply)
+      if (audioFileBox) {
+        await pendingRequest.target.say(audioFileBox)
+        pending.delete(correlationId)
+        cleanupPending()
+
+        response.writeHead(200, { 'Content-Type': 'application/json' })
+        response.end(JSON.stringify({ ok: true, correlationId, type: 'audio' }))
         return
       }
 
