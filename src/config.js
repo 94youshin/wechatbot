@@ -44,6 +44,8 @@ export const config = {
     model: process.env.HERMES_MODEL || 'hermes',
     style: process.env.HERMES_API_STYLE || 'openai',
     webhookSecret: process.env.HERMES_WEBHOOK_SECRET || '',
+    agentEnabled: bool(process.env.HERMES_AGENT_ENABLED, true),
+    skills: splitList(process.env.HERMES_SKILLS),
   },
   maxReplyChars: Number(process.env.MAX_REPLY_CHARS || 1800),
   callback: {
