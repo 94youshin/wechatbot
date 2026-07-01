@@ -9,10 +9,11 @@ function buildAgentMessage({ latest, context, metadata, mode }) {
     '请以 agent 方式处理任务：如果已加载相关 skills 或工具，应优先判断是否需要调用工具完成任务，不要只做普通聊天回答。',
     `输出内容要简洁、准确，适合直接发回${sourceLabel}。`,
     '不要编造事实；如果缺少必要信息，请明确说明需要补充什么。',
+    '不要自行调用 HTTP POST 或 webhook 回调工具。最终结果会由 Hermes Gateway 的 deliver 机制投递给机器人。',
   ]
 
   if (mode === 'summary') {
-    lines.push('当前任务偏向群消息总结，请按“主要结论、关键事项、风险问题、后续动作”组织。')
+    lines.push('当前任务偏向消息总结，请按“主要结论、关键事项、风险问题、后续动作”组织。')
   }
   if (mode === 'todo') {
     lines.push('当前任务偏向待办提取，请尽量包含事项、负责人、时间、状态。')
@@ -20,8 +21,8 @@ function buildAgentMessage({ latest, context, metadata, mode }) {
   if (config.hermes.skills.length > 0) {
     lines.push(`可用 skills 范围：${config.hermes.skills.join(', ')}。`)
   }
-  if (metadata?.callbackUrl && metadata?.correlationId) {
-    lines.push(`处理完成后，如当前 webhook 支持回调，请将结果回调到 ${metadata.callbackUrl}，并携带 correlationId=${metadata.correlationId}。`)
+  if (metadata?.correlationId) {
+    lines.push(`最终回答末尾必须保留单独一行：CALLBACK_CORRELATION_ID: ${metadata.correlationId}`)
   }
   if (context) {
     lines.push(`\n${sourceLabel}上下文：\n${context}`)
@@ -33,8 +34,8 @@ function buildAgentMessage({ latest, context, metadata, mode }) {
 
 function buildWebhookPayload({ messages, metadata, mode }) {
   const latest = messages.at(-1)
-  const contextMessage = messages.find((message) => message.content.startsWith('以下是群上下文：'))
-  const context = contextMessage?.content.replace(/^以下是群上下文：\n?/, '') || ''
+  const contextMessage = messages.find((message) => message.content.startsWith('以下是上下文：'))
+  const context = contextMessage?.content.replace(/^以下是上下文：\n?/, '') || ''
   const agentMessage = buildAgentMessage({ latest, context, metadata, mode })
 
   return {
@@ -43,7 +44,7 @@ function buildWebhookPayload({ messages, metadata, mode }) {
     source: 'wechat-hermes-bot',
     createdAt: new Date().toISOString(),
 
-    // Keep message as the full agent task because Hermes webhook prompts often use {message}.
+    // Hermes webhook prompts usually use {message}; keep the full agent task here.
     message: agentMessage,
     userMessage: latest?.content || '',
     context,
@@ -54,7 +55,7 @@ function buildWebhookPayload({ messages, metadata, mode }) {
       enabled: config.hermes.agentEnabled,
       skills: config.hermes.skills,
       toolUse: 'auto',
-      responseMode: metadata?.callbackUrl ? 'callback' : 'text',
+      responseMode: 'deliver',
     },
 
     ...metadata,
@@ -128,16 +129,17 @@ export async function askHermes({ userText, context = '', mode = 'chat', metadat
   }
 
   const systemPrompt = [
-    '你是一个微信群工具助手，回答要简洁、准确、可直接发到群里。',
+    '你是一个微信工具助手，回答要简洁、准确、可直接发回微信。',
     '如需完成查询、生成文档、处理文件、数据库检索等任务，应优先使用已加载的 agent skills 或工具。',
+    '不要自行调用 HTTP POST 或 webhook 回调工具，最终投递由 Hermes Gateway deliver 负责。',
     '不要编造事实；如果上下文不足，请明确说明需要补充的信息。',
-    mode === 'summary' ? '当前任务是总结群消息，输出要有条理。' : '',
+    mode === 'summary' ? '当前任务是总结消息，输出要有条理。' : '',
     mode === 'todo' ? '当前任务是提取待办，尽量包含事项、负责人、时间、状态。' : '',
   ].filter(Boolean).join('\n')
 
   const messages = [
     { role: 'system', content: systemPrompt },
-    context ? { role: 'user', content: `以下是群上下文：\n${context}` } : null,
+    context ? { role: 'user', content: `以下是上下文：\n${context}` } : null,
     { role: 'user', content: userText },
   ].filter(Boolean)
 

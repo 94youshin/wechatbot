@@ -1,6 +1,6 @@
 # WeChat Hermes Bot
 
-微信群和私聊 Hermes 工具机器人。机器人在群聊中接收 `@杨进(Bot)` 消息，在私聊中接收指定用户消息，转发给 Hermes Webhook，Hermes 处理完成后通过回调把结果发回原群或原私聊。
+微信 Hermes 工具机器人。机器人在群聊中接收 `@杨进(Bot)` 消息，在私聊中接收指定用户消息，转发给 Hermes Webhook；Hermes 处理完成后由 Gateway deliver 到机器人回调接口，机器人再把结果发回原群或原私聊。
 
 ## 调用链路
 
@@ -9,35 +9,41 @@
   -> Wechaty 收到消息
   -> POST 到 Hermes Webhook
   -> Hermes Agent 使用订阅中声明的 skills 处理
-  -> Hermes POST 回调机器人
+  -> Hermes Gateway deliver webhook 到机器人
   -> 机器人根据 correlationId 找到原群或原私聊并回复
 ```
 
 ## Hermes Webhook 订阅
 
-Webhook 要执行 agent/skills 操作，订阅时必须显式声明 `--skills`。如果只订阅普通 webhook，Hermes 可能只会按普通聊天回答。
+Webhook 要执行 agent/skills 操作，订阅时必须显式声明 `--skills`。结果回到微信群或私聊，不应要求 agent 自己调用 HTTP POST，而应交给 Hermes Gateway 的 `--deliver webhook` 负责投递。
 
 ```bash
-hermes webhook remove my-bot
+hermes webhook remove yangj280bot
 
-hermes webhook subscribe my-bot \
+hermes webhook subscribe yangj280bot \
   --secret "你的HermesWebhook密钥" \
   --skills "hermes-agent,webhook-integration,humanizer,ocr-and-documents,nano-pdf,powerpoint,architecture-diagram,dameng-database" \
+  --deliver webhook \
+  --deliver-chat-id "http://192.168.0.209:9444/hermes/callback" \
   --description "杨进(Bot)微信工具助手" \
   --prompt "{message}"
 
 systemctl --user restart hermes-gateway
 ```
 
-推荐保留 `--prompt "{message}"`，因为机器人发送给 Hermes 的 `message` 已经是完整的 agent 任务包，包含用户请求、上下文、可用 skills、回调地址和 `correlationId`。
+推荐保留 `--prompt "{message}"`，因为机器人发送给 Hermes 的 `message` 已经是完整的 agent 任务包，包含用户请求、上下文、可用 skills 和 `CALLBACK_CORRELATION_ID` 标记。
+
+如果当前 Hermes 版本不支持 `--deliver webhook`，请先执行：
+
+```bash
+hermes webhook subscribe --help
+```
+
+确认 `--deliver` 支持的目标名称，再将目标配置为机器人回调地址。
 
 ## 配置
 
-复制配置文件：
-
-```bash
-cp .env.example .env
-```
+配置文件为 `.env`，部署前按实际环境修改其中的地址、密钥和白名单。
 
 关键配置：
 
@@ -48,7 +54,7 @@ ALLOWED_USERS=
 PRIVATE_CHAT_ENABLED=true
 ALLOWED_PRIVATE_USERS=杨进
 
-HERMES_API_URL=http://192.168.0.209:9443/webhooks/my-bot
+HERMES_API_URL=http://192.168.0.209:9443/webhooks/yangj280bot
 HERMES_API_STYLE=webhook
 HERMES_WEBHOOK_SECRET=你的HermesWebhook密钥
 HERMES_AGENT_ENABLED=true
@@ -70,7 +76,6 @@ CALLBACK_PATH=/hermes/callback
 
 ```bash
 npm install
-cp .env.example .env
 npm start
 ```
 
@@ -95,27 +100,27 @@ npm start
 查询一下当前任务状态
 ```
 
-## Hermes 回调格式
+## Hermes 投递格式
 
 机器人会给 Hermes payload 携带：
 
 ```json
 {
   "correlationId": "uuid",
-  "callbackUrl": "http://192.168.0.209:9444/hermes/callback",
   "roomTopic": "微信群名称或私聊:昵称",
   "speaker": "发送人",
   "chatType": "room 或 private",
-  "message": "完整 agent 任务包",
+  "message": "完整 agent 任务包，末尾包含 CALLBACK_CORRELATION_ID",
   "userMessage": "用户原始请求",
   "agent": {
     "enabled": true,
-    "skills": ["hermes-agent", "webhook-integration"]
+    "skills": ["hermes-agent", "webhook-integration"],
+    "responseMode": "deliver"
   }
 }
 ```
 
-Hermes 处理完成后回调：
+Hermes Gateway 投递到机器人回调接口时，内容中需要包含以下任意一种 correlationId：
 
 ```json
 {
@@ -124,4 +129,10 @@ Hermes 处理完成后回调：
 }
 ```
 
-机器人收到回调后，会根据 `correlationId` 把 `reply` 发回对应微信群或私聊。
+或在文本末尾保留：
+
+```text
+CALLBACK_CORRELATION_ID: uuid
+```
+
+机器人收到投递后，会根据 `correlationId` 把回答发回对应微信群或私聊，并自动移除 `CALLBACK_CORRELATION_ID` 标记。

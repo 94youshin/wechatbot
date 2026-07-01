@@ -56,6 +56,15 @@ function verifySignature(request, body) {
   return genericStyle === expected
 }
 
+function stringifyPayload(payload) {
+  if (typeof payload === 'string') return payload
+  try {
+    return JSON.stringify(payload)
+  } catch {
+    return String(payload || '')
+  }
+}
+
 function pickReply(payload) {
   return (
     payload?.reply ||
@@ -63,24 +72,50 @@ function pickReply(payload) {
     payload?.content ||
     payload?.text ||
     payload?.message?.content ||
+    payload?.message ||
     payload?.data?.reply ||
     payload?.data?.answer ||
     payload?.data?.content ||
+    payload?.data?.text ||
     payload?.choices?.[0]?.message?.content ||
+    payload?.choices?.[0]?.text ||
     ''
   )
 }
 
-function pickCorrelationId(payload) {
+function extractCorrelationIdFromText(text) {
+  const value = String(text || '')
+  const marker = value.match(/CALLBACK_CORRELATION_ID\s*[:：]\s*([0-9a-fA-F-]{32,36})/)
+  if (marker) return marker[1]
+
+  const inline = value.match(/correlationId["'\s:=：]+([0-9a-fA-F-]{32,36})/)
+  if (inline) return inline[1]
+
+  return ''
+}
+
+function pickCorrelationId(payload, rawBody, reply) {
   return (
     payload?.correlationId ||
     payload?.correlation_id ||
     payload?.requestId ||
     payload?.request_id ||
     payload?.metadata?.correlationId ||
+    payload?.metadata?.correlation_id ||
     payload?.data?.correlationId ||
+    payload?.data?.correlation_id ||
+    extractCorrelationIdFromText(reply) ||
+    extractCorrelationIdFromText(rawBody) ||
+    extractCorrelationIdFromText(stringifyPayload(payload)) ||
     ''
   )
+}
+
+function cleanReply(reply, correlationId) {
+  return String(reply || '')
+    .replace(/CALLBACK_CORRELATION_ID\s*[:：]\s*[0-9a-fA-F-]{32,36}/g, '')
+    .replace(new RegExp(`correlationId["'\\s:=：]+${correlationId}`, 'g'), '')
+    .trim()
 }
 
 export function getCallbackUrl() {
@@ -113,8 +148,8 @@ export function startCallbackServer() {
         payload = { text: body }
       }
 
-      const correlationId = pickCorrelationId(payload)
-      const reply = pickReply(payload)
+      const rawReply = pickReply(payload) || body
+      const correlationId = pickCorrelationId(payload, body, rawReply)
       const pendingRequest = pending.get(correlationId)
 
       if (!pendingRequest) {
@@ -123,8 +158,9 @@ export function startCallbackServer() {
         return
       }
 
+      const reply = cleanReply(rawReply, correlationId)
       if (reply) {
-        await pendingRequest.target.say(String(reply))
+        await pendingRequest.target.say(reply)
       }
       pending.delete(correlationId)
       cleanupPending()
