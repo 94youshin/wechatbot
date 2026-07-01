@@ -1,0 +1,57 @@
+import fs from 'node:fs'
+import path from 'node:path'
+
+function loadDotEnv() {
+  const file = path.resolve(process.cwd(), '.env')
+  if (!fs.existsSync(file)) return
+
+  const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/)
+  for (const line of lines) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('#')) continue
+    const index = trimmed.indexOf('=')
+    if (index <= 0) continue
+    const key = trimmed.slice(0, index).trim()
+    const value = trimmed.slice(index + 1).trim().replace(/^["']|["']$/g, '')
+    if (!(key in process.env)) process.env[key] = value
+  }
+}
+
+loadDotEnv()
+
+function splitList(value) {
+  return (value || '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
+function bool(value, fallback = false) {
+  if (value === undefined || value === '') return fallback
+  return ['1', 'true', 'yes', 'y'].includes(String(value).toLowerCase())
+}
+
+export const config = {
+  botName: process.env.BOT_NAME || 'wechat-hermes-bot',
+  botAlias: process.env.BOT_ALIAS || '助手',
+  allowedRoomTopics: splitList(process.env.ALLOWED_ROOM_TOPICS),
+  allowedUsers: splitList(process.env.ALLOWED_USERS),
+  requireMention: bool(process.env.REQUIRE_MENTION, true),
+  roomMemoryLimit: Number(process.env.ROOM_MEMORY_LIMIT || 200),
+  hermes: {
+    apiUrl: process.env.HERMES_API_URL || 'http://127.0.0.1:8000/v1/chat/completions',
+    apiKey: process.env.HERMES_API_KEY || '',
+    model: process.env.HERMES_MODEL || 'hermes',
+    style: process.env.HERMES_API_STYLE || 'openai',
+    webhookSecret: process.env.HERMES_WEBHOOK_SECRET || '',
+  },
+  maxReplyChars: Number(process.env.MAX_REPLY_CHARS || 1800),
+  callback: {
+    enabled: bool(process.env.CALLBACK_ENABLED, true),
+    host: process.env.CALLBACK_HOST || '0.0.0.0',
+    port: Number(process.env.CALLBACK_PORT || 3001),
+    publicUrl: process.env.CALLBACK_PUBLIC_URL || '',
+    path: process.env.CALLBACK_PATH || '/hermes/callback',
+    secret: process.env.CALLBACK_SECRET || '',
+  },
+}
