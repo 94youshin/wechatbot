@@ -2,7 +2,7 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024
-const MAX_TEXT_CHARS = 12000
+const MAX_TEXT_CHARS = 50000
 
 const textExtensions = new Set([
   '.csv',
