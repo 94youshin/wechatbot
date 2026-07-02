@@ -7,6 +7,8 @@ import { errorReply } from './fallbackReply.js'
 import { getCallbackUrl, registerPendingRequest, startCallbackServer } from './callbackServer.js'
 import { rememberRoomMessage } from './messageStore.js'
 import { routeCommand } from './commandRouter.js'
+import { parseWechatFileMessage } from './fileParser.js'
+import { formatRecentAttachments, rememberAttachment } from './attachmentStore.js'
 
 function normalizeName(value) {
   return String(value || '')
@@ -71,6 +73,16 @@ async function getCleanRoomCommandText(message, bot) {
 
 function getPrivateCommandText(message) {
   return message.text().trim()
+}
+
+function withAttachmentContext(commandText, attachmentContext) {
+  if (!attachmentContext) return commandText
+  return [
+    commandText || '请解析并总结这个文件，提取关键信息、待办事项和可能需要关注的问题。',
+    '',
+    '以下是最近发送的附件解析内容：',
+    attachmentContext,
+  ].join('\n')
 }
 
 function firstValue(...values) {
@@ -158,6 +170,29 @@ async function dispatchCommand({ target, chatType, topic, speaker, commandText }
   }
 }
 
+async function handleFileMessage({ message, target, chatType, topic, speaker, shouldDispatch }) {
+  const file = await parseWechatFileMessage(message)
+  rememberAttachment({ topic, speaker, file })
+  rememberRoomMessage({
+    roomTopic: topic,
+    speaker,
+    text: `[文件] ${file.name}：${file.summary}`,
+  })
+
+  console.log(`[${chatType}:${topic}] ${speaker} uploaded file: ${file.name}`)
+
+  if (!shouldDispatch) return
+
+  const attachmentContext = formatRecentAttachments(topic, speaker, 1)
+  await dispatchCommand({
+    target,
+    chatType,
+    topic,
+    speaker,
+    commandText: withAttachmentContext('', attachmentContext),
+  })
+}
+
 let WechatyBuilder
 try {
   ;({ WechatyBuilder } = await import('wechaty'))
@@ -189,12 +224,13 @@ bot.on('message', async (message) => {
 
   try {
     if (message.self()) return
-    if (message.type() !== bot.Message.Type.Text) return
 
     const room = message.room()
     const talker = message.talker()
     speaker = talker.name()
-    const rawText = message.text().trim()
+    const messageType = message.type()
+    const isTextMessage = messageType === bot.Message.Type.Text
+    const rawText = isTextMessage ? message.text().trim() : ''
 
     if (room) {
       const roomTopic = await room.topic()
@@ -213,15 +249,28 @@ bot.on('message', async (message) => {
         return
       }
 
+      if (!isTextMessage) {
+        await handleFileMessage({
+          message,
+          target: room,
+          chatType: 'room',
+          topic: roomTopic,
+          speaker,
+          shouldDispatch: false,
+        })
+        return
+      }
+
       const commandText = await getCleanRoomCommandText(message, bot)
       if (!commandText) return
+      const attachmentContext = formatRecentAttachments(roomTopic, speaker)
 
       await dispatchCommand({
         target: room,
         chatType: 'room',
         topic: roomTopic,
         speaker,
-        commandText,
+        commandText: withAttachmentContext(commandText, attachmentContext),
       })
       return
     }
@@ -233,6 +282,18 @@ bot.on('message', async (message) => {
     }
 
     const privateTopic = `私聊:${speaker}`
+    if (!isTextMessage) {
+      await handleFileMessage({
+        message,
+        target: talker,
+        chatType: 'private',
+        topic: privateTopic,
+        speaker,
+        shouldDispatch: true,
+      })
+      return
+    }
+
     rememberRoomMessage({
       roomTopic: privateTopic,
       speaker,
@@ -241,13 +302,14 @@ bot.on('message', async (message) => {
 
     const commandText = getPrivateCommandText(message)
     if (!commandText) return
+    const attachmentContext = formatRecentAttachments(privateTopic, speaker)
 
     await dispatchCommand({
       target: talker,
       chatType: 'private',
       topic: privateTopic,
       speaker,
-      commandText,
+      commandText: withAttachmentContext(commandText, attachmentContext),
     })
   } catch (error) {
     console.error(error)
