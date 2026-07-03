@@ -10,6 +10,39 @@ import { routeCommand } from './commandRouter.js'
 import { parseWechatFileMessage } from './fileParser.js'
 import { formatRecentAttachments, rememberAttachment } from './attachmentStore.js'
 
+function isWechat4uTransientError(error) {
+  const details = `${error?.message || ''}\n${error?.details || ''}\n${error?.stack || ''}`
+  return (
+    error?.name === 'AssertionError' &&
+    error?.code === 2 &&
+    /wechat4u[\\/]+lib[\\/]+core\.js/.test(details) &&
+    /3 == 0/.test(details)
+  )
+}
+
+function installProcessErrorGuards() {
+  process.on('uncaughtException', (error) => {
+    if (isWechat4uTransientError(error)) {
+      console.warn('Ignore transient wechat4u assertion:', error.message)
+      return
+    }
+
+    console.error('uncaughtException:', error)
+    setTimeout(() => process.exit(1), 100)
+  })
+
+  process.on('unhandledRejection', (reason) => {
+    if (isWechat4uTransientError(reason)) {
+      console.warn('Ignore transient wechat4u rejection:', reason.message)
+      return
+    }
+
+    console.error('unhandledRejection:', reason)
+  })
+}
+
+installProcessErrorGuards()
+
 function normalizeName(value) {
   return String(value || '')
     .replace(/（/g, '(')
@@ -171,7 +204,15 @@ async function dispatchCommand({ target, chatType, topic, speaker, commandText }
 }
 
 async function handleFileMessage({ message, target, chatType, topic, speaker, shouldDispatch }) {
-  const file = await parseWechatFileMessage(message)
+  let file
+  try {
+    file = await parseWechatFileMessage(message)
+  } catch (error) {
+    console.error('Parse wechat file failed:', error)
+    await target.say(`收到文件了，但微信侧下载或解析失败：${error.message || '未知错误'}。可以稍后重发，或换成 txt、md、docx、带文本层的 pdf 再试。`)
+    return
+  }
+
   rememberAttachment({ topic, speaker, file })
   rememberRoomMessage({
     roomTopic: topic,
