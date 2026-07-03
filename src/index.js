@@ -1,4 +1,6 @@
 import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
 
 import { FileBox } from 'file-box'
 
@@ -20,10 +22,44 @@ function isWechat4uTransientError(error) {
   )
 }
 
+function isWechat4uSessionError(error) {
+  const details = `${error?.message || ''}\n${error?.details || ''}\n${error?.stack || ''}`
+  return (
+    error?.name === 'AssertionError' &&
+    error?.code === 2 &&
+    /wechat4u[\\/]+lib[\\/]+core\.js/.test(details) &&
+    /(1101|1102) == 0/.test(details)
+  )
+}
+
+function cleanupWechatLoginState() {
+  const candidates = [
+    path.resolve(process.cwd(), `${config.botName}.memory-card.json`),
+    path.resolve(process.cwd(), 'wechat-hermes-bot.memory-card.json'),
+  ]
+
+  for (const file of new Set(candidates)) {
+    if (!fs.existsSync(file)) continue
+    try {
+      fs.renameSync(file, `${file}.invalid-${Date.now()}`)
+      console.warn(`Moved invalid WeChat login state: ${file}`)
+    } catch (error) {
+      console.warn(`Failed to move invalid WeChat login state ${file}:`, error.message)
+    }
+  }
+}
+
 function installProcessErrorGuards() {
   process.on('uncaughtException', (error) => {
     if (isWechat4uTransientError(error)) {
       console.warn('Ignore transient wechat4u assertion:', error.message)
+      return
+    }
+
+    if (isWechat4uSessionError(error)) {
+      console.error('WeChat login session is invalid or expired. Cleaning local login state, then exiting for re-login.')
+      cleanupWechatLoginState()
+      setTimeout(() => process.exit(20), 100)
       return
     }
 
@@ -34,6 +70,13 @@ function installProcessErrorGuards() {
   process.on('unhandledRejection', (reason) => {
     if (isWechat4uTransientError(reason)) {
       console.warn('Ignore transient wechat4u rejection:', reason.message)
+      return
+    }
+
+    if (isWechat4uSessionError(reason)) {
+      console.error('WeChat login session is invalid or expired. Cleaning local login state, then exiting for re-login.')
+      cleanupWechatLoginState()
+      setTimeout(() => process.exit(20), 100)
       return
     }
 

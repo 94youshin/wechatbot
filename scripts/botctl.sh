@@ -7,6 +7,7 @@ RUN_DIR="${ROOT_DIR}/run"
 LOG_DIR="${ROOT_DIR}/logs"
 PID_FILE="${RUN_DIR}/${APP_NAME}.pid"
 LOG_FILE="${LOG_DIR}/${APP_NAME}.log"
+MEMORY_CARD_FILE="${ROOT_DIR}/${APP_NAME}.memory-card.json"
 
 mkdir -p "${RUN_DIR}" "${LOG_DIR}"
 
@@ -92,6 +93,20 @@ restart() {
   start
 }
 
+reset_login() {
+  stop
+
+  if [[ -f "${MEMORY_CARD_FILE}" ]]; then
+    local backup_file="${MEMORY_CARD_FILE}.invalid-$(date +%Y%m%d%H%M%S)"
+    mv "${MEMORY_CARD_FILE}" "${backup_file}"
+    echo "[OK] Moved WeChat login state to: ${backup_file}"
+  else
+    echo "[INFO] WeChat login state not found: ${MEMORY_CARD_FILE}"
+  fi
+
+  start
+}
+
 logs() {
   local lines="${1:-120}"
   if [[ ! -f "${LOG_FILE}" ]]; then
@@ -111,10 +126,12 @@ Commands:
   restart          Restart ${APP_NAME}
   status           Show service status
   logs [lines]     Tail logs, default 120 lines
+  reset-login      Clear WeChat login state and restart for QR login
 
 Files:
   PID: ${PID_FILE}
   Log: ${LOG_FILE}
+  Login state: ${MEMORY_CARD_FILE}
 EOF
 }
 
@@ -128,6 +145,9 @@ case "${command}" in
     ;;
   restart)
     restart
+    ;;
+  reset-login)
+    reset_login
     ;;
   status)
     print_status

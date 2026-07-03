@@ -17,3 +17,15 @@
 
 - 旧版 doc 二进制文档。
 - 图片扫描件、加密 PDF、超大文件。
+
+## 登录态异常处理
+
+如果日志出现 `AssertionError [ERR_ASSERTION]: 1102 == 0` 或 `1101 == 0`，通常表示 Web 微信登录态已经失效，不是文件解析本身的问题。
+
+处理方式：
+
+```bash
+./scripts/botctl.sh reset-login
+```
+
+该命令会停止机器人、备份旧的 `wechat-hermes-bot.memory-card.json`，然后重新启动并进入扫码登录流程。
