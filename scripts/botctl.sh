@@ -8,6 +8,8 @@ LOG_DIR="${ROOT_DIR}/logs"
 PID_FILE="${RUN_DIR}/${APP_NAME}.pid"
 LOG_FILE="${LOG_DIR}/${APP_NAME}.log"
 MEMORY_CARD_FILE="${ROOT_DIR}/${APP_NAME}.memory-card.json"
+LOGIN_RETRY_FILE="${ROOT_DIR}/${APP_NAME}.login-retry-state.json"
+RESTART_ON_LOGIN_STATE_ERROR="${RESTART_ON_LOGIN_STATE_ERROR:-true}"
 
 mkdir -p "${RUN_DIR}" "${LOG_DIR}"
 
@@ -54,11 +56,29 @@ start() {
   fi
 
   echo "[INFO] Starting ${APP_NAME}..."
-  nohup npm start >> "${LOG_FILE}" 2>&1 &
+  nohup bash "${BASH_SOURCE[0]}" run-service >> "${LOG_FILE}" 2>&1 &
   echo "$!" > "${PID_FILE}"
   sleep 1
 
   print_status
+}
+
+run_service() {
+  cd "${ROOT_DIR}"
+
+  while true; do
+    set +e
+    npm start
+    local exit_code="$?"
+    set -e
+
+    if [[ "${exit_code}" != "20" || "${RESTART_ON_LOGIN_STATE_ERROR}" != "true" ]]; then
+      exit "${exit_code}"
+    fi
+
+    echo "[WARN] WeChat login state check failed. Restarting in 5 seconds to reuse existing login state..."
+    sleep 5
+  done
 }
 
 stop() {
@@ -71,6 +91,7 @@ stop() {
   local pid
   pid="$(cat "${PID_FILE}")"
   echo "[INFO] Stopping ${APP_NAME}, PID: ${pid}"
+  pkill -TERM -P "${pid}" 2>/dev/null || true
   kill "${pid}" 2>/dev/null || true
 
   for _ in {1..10}; do
@@ -83,6 +104,7 @@ stop() {
   done
 
   echo "[WARN] Force stopping ${APP_NAME}, PID: ${pid}"
+  pkill -KILL -P "${pid}" 2>/dev/null || true
   kill -9 "${pid}" 2>/dev/null || true
   rm -f "${PID_FILE}"
   echo "[OK] ${APP_NAME} stopped"
@@ -103,6 +125,8 @@ reset_login() {
   else
     echo "[INFO] WeChat login state not found: ${MEMORY_CARD_FILE}"
   fi
+
+  rm -f "${LOGIN_RETRY_FILE}"
 
   start
 }
@@ -132,6 +156,7 @@ Files:
   PID: ${PID_FILE}
   Log: ${LOG_FILE}
   Login state: ${MEMORY_CARD_FILE}
+  Login retry state: ${LOGIN_RETRY_FILE}
 EOF
 }
 
@@ -154,6 +179,9 @@ case "${command}" in
     ;;
   logs)
     logs "${2:-120}"
+    ;;
+  run-service)
+    run_service
     ;;
   *)
     usage

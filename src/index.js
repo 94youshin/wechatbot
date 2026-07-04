@@ -32,6 +32,30 @@ function isWechat4uSessionError(error) {
   )
 }
 
+function getLoginRetryStateFile() {
+  return path.resolve(process.cwd(), `${config.botName}.login-retry-state.json`)
+}
+
+function readLoginRetryState() {
+  const file = getLoginRetryStateFile()
+  if (!fs.existsSync(file)) return { failures: 0 }
+
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch {
+    return { failures: 0 }
+  }
+}
+
+function writeLoginRetryState(state) {
+  fs.writeFileSync(getLoginRetryStateFile(), JSON.stringify(state, null, 2))
+}
+
+function clearLoginRetryState() {
+  const file = getLoginRetryStateFile()
+  if (fs.existsSync(file)) fs.rmSync(file, { force: true })
+}
+
 function cleanupWechatLoginState() {
   const candidates = [
     path.resolve(process.cwd(), `${config.botName}.memory-card.json`),
@@ -49,6 +73,31 @@ function cleanupWechatLoginState() {
   }
 }
 
+function handleWechatSessionError() {
+  const state = readLoginRetryState()
+  const failures = Number(state.failures || 0) + 1
+  const retryLimit = Math.max(1, Number(config.loginStateRetryLimit || 3))
+
+  writeLoginRetryState({
+    failures,
+    retryLimit,
+    updatedAt: new Date().toISOString(),
+  })
+
+  if (failures < retryLimit) {
+    console.error(
+      `WeChat login session check failed (${failures}/${retryLimit}). Keeping local login state for retry, then exiting.`
+    )
+    return
+  }
+
+  console.error(
+    `WeChat login session failed ${failures} times. Moving local login state aside for QR re-login.`
+  )
+  cleanupWechatLoginState()
+  clearLoginRetryState()
+}
+
 function installProcessErrorGuards() {
   process.on('uncaughtException', (error) => {
     if (isWechat4uTransientError(error)) {
@@ -57,8 +106,7 @@ function installProcessErrorGuards() {
     }
 
     if (isWechat4uSessionError(error)) {
-      console.error('WeChat login session is invalid or expired. Cleaning local login state, then exiting for re-login.')
-      cleanupWechatLoginState()
+      handleWechatSessionError()
       setTimeout(() => process.exit(20), 100)
       return
     }
@@ -74,8 +122,7 @@ function installProcessErrorGuards() {
     }
 
     if (isWechat4uSessionError(reason)) {
-      console.error('WeChat login session is invalid or expired. Cleaning local login state, then exiting for re-login.')
-      cleanupWechatLoginState()
+      handleWechatSessionError()
       setTimeout(() => process.exit(20), 100)
       return
     }
@@ -295,6 +342,7 @@ bot.on('scan', (qrcode, status) => {
 })
 
 bot.on('login', (user) => {
+  clearLoginRetryState()
   console.log(`${user.name()} logged in`)
 })
 

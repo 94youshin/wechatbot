@@ -36,6 +36,7 @@ const defaultPrivateUsers = '杨进,杨进(Bot),杨进（Bot）'
 export const config = {
   botName: process.env.BOT_NAME || 'wechat-hermes-bot',
   botAlias: process.env.BOT_ALIAS || '杨进(Bot)',
+  loginStateRetryLimit: Number(process.env.WECHAT_LOGIN_STATE_RETRY_LIMIT || 3),
   allowedRoomTopics: splitList(process.env.ALLOWED_ROOM_TOPICS),
   allowedUsers: splitList(process.env.ALLOWED_USERS),
   allowedPrivateUsers: splitList(process.env.ALLOWED_PRIVATE_USERS || defaultPrivateUsers),
