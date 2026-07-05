@@ -41,3 +41,15 @@ export function formatRecentAttachments(topic, speaker, limit = 2) {
     })
     .join('\n\n')
 }
+
+export function formatAttachmentList(topic, limit = 8) {
+  const alive = cleanup(topic).slice(-limit)
+  if (alive.length === 0) return '当前会话还没有可引用的文件。'
+
+  return alive
+    .map((item, index) => {
+      const file = item.file
+      return `${index + 1}. ${file.name}，${file.summary}，发送人：${item.speaker}`
+    })
+    .join('\n')
+}

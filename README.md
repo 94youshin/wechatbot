@@ -13,6 +13,64 @@
   -> 机器人根据 correlationId 找到原群或原私聊并回复
 ```
 
+## 系统架构图
+
+```mermaid
+flowchart LR
+  subgraph WX["微信侧"]
+    Room["微信群聊 @杨进(Bot)"]
+    Private["指定用户私聊"]
+    FileMsg["文本类文件\nPDF / Word / Markdown / TXT"]
+  end
+
+  subgraph BOT["wechat-hermes-bot 服务"]
+    Wechaty["Wechaty 消息接入"]
+    Auth["群/用户白名单\n@识别与私聊控制"]
+    Parser["消息与文件解析\n附件上下文缓存"]
+    Dispatcher["Hermes 请求封装\ncorrelationId 追踪"]
+    Callback["回调服务\n0.0.0.0:9444/hermes/callback"]
+    Reply["回复处理\n文本清洗 / 音频文件回发"]
+    LoginState["登录态管理\nmemory-card 持久化\n异常重试"]
+  end
+
+  subgraph HERMES["Hermes Gateway / Agent"]
+    Webhook["Webhook 订阅\nyangj280bot"]
+    Agent["Hermes Agent\nSkills 执行"]
+    Deliver["deliver webhook\n异步结果投递"]
+  end
+
+  subgraph SKILLS["可调用能力"]
+    Code["代码仓库 / Code Review"]
+    DB["数据库问题定位"]
+    K8s["Kubernetes 集群查询"]
+    Tapd["TAPD Wiki / 需求 / Bug"]
+    Docs["文档解析与材料生成"]
+  end
+
+  subgraph OPS["运维与部署"]
+    Ctl["scripts/botctl.sh\nstart / stop / status / logs"]
+    Log["logs/wechat-hermes-bot.log"]
+    Env[".env 配置\nWebhook / Callback / 白名单"]
+  end
+
+  Room --> Wechaty
+  Private --> Wechaty
+  FileMsg --> Wechaty
+  Wechaty --> Auth --> Parser --> Dispatcher
+  Parser --> LoginState
+  Dispatcher -->|"POST /webhooks/yangj280bot"| Webhook
+  Webhook --> Agent
+  Agent --> SKILLS
+  Agent --> Deliver
+  Deliver -->|"POST /hermes/callback"| Callback
+  Callback --> Reply
+  Reply --> Room
+  Reply --> Private
+  Ctl --> BOT
+  Env --> BOT
+  BOT --> Log
+```
+
 ## Hermes Webhook 订阅
 
 Webhook 要执行 agent/skills 操作，订阅时必须显式声明 `--skills`。结果回到微信群或私聊，不应要求 agent 自己调用 HTTP POST，而应交给 Hermes Gateway 的 `--deliver webhook` 负责投递。
@@ -35,6 +93,17 @@ systemctl --user restart hermes-gateway
 
 如果遇到信息不足、工具不可用或无法确定的问题，机器人会用轻松幽默的方式 @ 提问人，并说明需要补充的线索。
 
+## 设计融合点
+
+项目参考 OpenClaw 微信通道的设计思路，将内部能力拆成几类稳定模块：
+
+- `messageContext`：把群聊、私聊、文本、文件等微信消息统一成标准上下文，携带 `conversationId`、`messageId`、`correlationId` 等元信息。
+- `intentRouter`：根据用户消息识别总结、待办、汇报材料、工程排查等场景，并生成更适合 Hermes Agent/Skills 的任务提示。
+- `replyDispatcher`：统一处理文本、长文本分段、音频/文件回复，后续可继续扩展图片、文档等回复类型。
+- `attachmentStore`：保存最近附件解析结果，支持后续按会话引用文件上下文。
+
+这样可以保留当前 Wechaty 接入方式，同时让 Hermes 对接、消息上下文、回复分发和附件管理解耦，后续替换微信协议或扩展更多消息类型时影响更小。
+
 ## 配置
 
 配置文件为 `.env`，部署前按实际环境修改其中的地址、密钥和白名单。
@@ -47,6 +116,7 @@ ALLOWED_ROOM_TOPICS=
 ALLOWED_USERS=
 PRIVATE_CHAT_ENABLED=true
 ALLOWED_PRIVATE_USERS=杨进,杨进(Bot),杨进（Bot）
+PROGRESS_NOTICE_ENABLED=false
 
 HERMES_API_URL=http://192.168.0.209:9443/webhooks/yangj280bot
 HERMES_API_STYLE=webhook
@@ -64,6 +134,7 @@ CALLBACK_PATH=/hermes/callback
 - `ALLOWED_USERS` 为空表示不限制群内用户。
 - `PRIVATE_CHAT_ENABLED=true` 后支持私聊。
 - `ALLOWED_PRIVATE_USERS` 用于指定可私聊机器人的微信昵称；默认兼容 `杨进`、`杨进(Bot)`、`杨进（Bot）`，中英文括号会自动归一化。
+- `PROGRESS_NOTICE_ENABLED=true` 后，机器人会在提交 Hermes 前先回复一条“正在处理”的提示；默认关闭，避免群里消息过多。
 - `CALLBACK_PUBLIC_URL` 必须是 Hermes 服务器能够访问到的机器人回调地址。
 
 ## 本地运行
@@ -116,6 +187,7 @@ npm start
 @杨进(Bot) 查询 Kubernetes 集群 Pod 状态
 @杨进(Bot) 查一下 TAPD 这个需求和相关 Bug
 @杨进(Bot) 帮我查阅 TAPD Wiki 里的部署说明
+@杨进(Bot) 最近文件
 ```
 
 ## 私聊用法

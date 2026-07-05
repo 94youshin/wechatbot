@@ -2,8 +2,6 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { FileBox } from 'file-box'
-
 import { config } from './config.js'
 import { errorReply } from './fallbackReply.js'
 import { getCallbackUrl, registerPendingRequest, startCallbackServer } from './callbackServer.js'
@@ -11,6 +9,8 @@ import { rememberRoomMessage } from './messageStore.js'
 import { routeCommand } from './commandRouter.js'
 import { parseWechatFileMessage } from './fileParser.js'
 import { formatRecentAttachments, rememberAttachment } from './attachmentStore.js'
+import { createHermesMetadata, createMessageContext } from './messageContext.js'
+import { dispatchReply, sendProgress } from './replyDispatcher.js'
 
 function isWechat4uTransientError(error) {
   const details = `${error?.message || ''}\n${error?.details || ''}\n${error?.stack || ''}`
@@ -208,68 +208,43 @@ function withAttachmentContext(commandText, attachmentContext) {
   ].join('\n')
 }
 
-function firstValue(...values) {
-  return values.find((value) => value !== undefined && value !== null && value !== '')
+function getMessageId(message) {
+  if (!message) return ''
+  if (typeof message.id === 'string') return message.id
+  if (typeof message.id === 'function') return message.id()
+  return ''
 }
 
-function createReplyFileBox(reply) {
-  if (!reply || typeof reply !== 'object') return null
-
-  const fileBox = firstValue(reply.fileBox, reply.audio?.fileBox, reply.voice?.fileBox)
-  if (fileBox) return FileBox.fromJSON(fileBox)
-
-  const name = firstValue(
-    reply.name,
-    reply.filename,
-    reply.fileName,
-    reply.audio?.name,
-    reply.audio?.filename,
-    reply.audio?.fileName,
-    reply.voice?.name,
-    reply.voice?.filename,
-    reply.voice?.fileName,
-    'hermes-reply.mp3'
-  )
-  const url = firstValue(reply.audioUrl, reply.voiceUrl, reply.audio?.url, reply.voice?.url)
-  if (url) return FileBox.fromUrl(url, name)
-
-  const dataUrl = firstValue(reply.dataUrl, reply.dataURL, reply.audio?.dataUrl, reply.audio?.dataURL, reply.voice?.dataUrl, reply.voice?.dataURL)
-  if (dataUrl) return FileBox.fromDataURL(dataUrl, name)
-
-  const base64 = firstValue(reply.audioBase64, reply.voiceBase64, reply.base64, reply.audio?.base64, reply.voice?.base64)
-  if (base64) return FileBox.fromBase64(base64, name)
-
-  const filePath = firstValue(reply.audioPath, reply.voicePath, reply.path, reply.filePath, reply.audio?.path, reply.voice?.path)
-  if (filePath) return FileBox.fromFile(filePath, name)
-
-  return null
-}
-
-async function dispatchCommand({ target, chatType, topic, speaker, commandText }) {
-  const correlationId = crypto.randomUUID()
+async function dispatchCommand({ target, context, commandText }) {
+  const correlationId = context.correlationId || crypto.randomUUID()
+  const requestContext = {
+    ...context,
+    text: commandText,
+    correlationId,
+  }
 
   registerPendingRequest({
     correlationId,
     target,
-    roomTopic: topic,
-    speaker,
+    roomTopic: requestContext.topic,
+    speaker: requestContext.speaker,
     commandText,
-    chatType,
+    chatType: requestContext.chatType,
   })
 
-  console.log(`[${chatType}:${topic}] ${speaker}: ${commandText}`)
+  console.log(`[${requestContext.chatType}:${requestContext.topic}] ${requestContext.speaker}: ${commandText}`)
+
+  if (config.progressNoticeEnabled) {
+    await sendProgress(target, '收到，我正在处理，请稍等一下。')
+  }
 
   const reply = await routeCommand({
     text: commandText,
-    roomTopic: topic,
-    speaker,
-    metadata: {
-      correlationId,
+    roomTopic: requestContext.topic,
+    speaker: requestContext.speaker,
+    metadata: createHermesMetadata(requestContext, {
       callbackUrl: getCallbackUrl(),
-      roomTopic: topic,
-      speaker,
-      chatType,
-    },
+    }),
   })
 
   if (reply && typeof reply === 'object' && reply.async) {
@@ -277,20 +252,7 @@ async function dispatchCommand({ target, chatType, topic, speaker, commandText }
     return
   }
 
-  if (reply && typeof reply === 'object') {
-    const fileBox = createReplyFileBox(reply)
-    if (fileBox) {
-      await target.say(fileBox)
-      return
-    }
-
-    await target.say(reply.text)
-    return
-  }
-
-  if (reply) {
-    await target.say(reply)
-  }
+  await dispatchReply(target, reply)
 }
 
 async function handleFileMessage({ message, target, chatType, topic, speaker, shouldDispatch }) {
@@ -315,11 +277,20 @@ async function handleFileMessage({ message, target, chatType, topic, speaker, sh
   if (!shouldDispatch) return
 
   const attachmentContext = formatRecentAttachments(topic, speaker, 1)
-  await dispatchCommand({
-    target,
+  const context = createMessageContext({
+    messageId: getMessageId(message),
     chatType,
     topic,
     speaker,
+    text: '',
+    messageType: 'file',
+    rawMessage: message,
+    attachments: [file],
+  })
+
+  await dispatchCommand({
+    target,
+    context,
     commandText: withAttachmentContext('', attachmentContext),
   })
 }
@@ -396,12 +367,20 @@ bot.on('message', async (message) => {
       const commandText = await getCleanRoomCommandText(message, bot)
       if (!commandText) return
       const attachmentContext = formatRecentAttachments(roomTopic, speaker)
-
-      await dispatchCommand({
-        target: room,
+      const context = createMessageContext({
+        messageId: getMessageId(message),
         chatType: 'room',
         topic: roomTopic,
         speaker,
+        text: commandText,
+        mentionSelf: true,
+        messageType: 'text',
+        rawMessage: message,
+      })
+
+      await dispatchCommand({
+        target: room,
+        context,
         commandText: withAttachmentContext(commandText, attachmentContext),
       })
       return
@@ -435,12 +414,19 @@ bot.on('message', async (message) => {
     const commandText = getPrivateCommandText(message)
     if (!commandText) return
     const attachmentContext = formatRecentAttachments(privateTopic, speaker)
-
-    await dispatchCommand({
-      target: talker,
+    const context = createMessageContext({
+      messageId: getMessageId(message),
       chatType: 'private',
       topic: privateTopic,
       speaker,
+      text: commandText,
+      messageType: 'text',
+      rawMessage: message,
+    })
+
+    await dispatchCommand({
+      target: talker,
+      context,
       commandText: withAttachmentContext(commandText, attachmentContext),
     })
   } catch (error) {

@@ -37,6 +37,7 @@ export const config = {
   botName: process.env.BOT_NAME || 'wechat-hermes-bot',
   botAlias: process.env.BOT_ALIAS || '杨进(Bot)',
   loginStateRetryLimit: Number(process.env.WECHAT_LOGIN_STATE_RETRY_LIMIT || 3),
+  progressNoticeEnabled: bool(process.env.PROGRESS_NOTICE_ENABLED, false),
   allowedRoomTopics: splitList(process.env.ALLOWED_ROOM_TOPICS),
   allowedUsers: splitList(process.env.ALLOWED_USERS),
   allowedPrivateUsers: splitList(process.env.ALLOWED_PRIVATE_USERS || defaultPrivateUsers),
