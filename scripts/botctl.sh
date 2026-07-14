@@ -13,6 +13,11 @@ RESTART_ON_LOGIN_STATE_ERROR="${RESTART_ON_LOGIN_STATE_ERROR:-true}"
 
 mkdir -p "${RUN_DIR}" "${LOG_DIR}"
 
+required_packages=(
+  file-box
+  wechaty
+)
+
 is_running() {
   [[ -f "${PID_FILE}" ]] || return 1
   local pid
@@ -38,6 +43,25 @@ print_status() {
   return 1
 }
 
+has_required_dependencies() {
+  local package
+  for package in "${required_packages[@]}"; do
+    if [[ ! -d "node_modules/${package}" ]]; then
+      return 1
+    fi
+  done
+  return 0
+}
+
+ensure_dependencies() {
+  if has_required_dependencies; then
+    return 0
+  fi
+
+  echo "[INFO] node_modules incomplete on this machine, running npm install..."
+  npm install
+}
+
 start() {
   if is_running; then
     print_status
@@ -50,10 +74,7 @@ start() {
 
   cd "${ROOT_DIR}"
 
-  if [[ ! -d "node_modules" ]]; then
-    echo "[INFO] node_modules not found, running npm install..."
-    npm install
-  fi
+  ensure_dependencies
 
   echo "[INFO] Starting ${APP_NAME}..."
   nohup bash "${BASH_SOURCE[0]}" run-service >> "${LOG_FILE}" 2>&1 &

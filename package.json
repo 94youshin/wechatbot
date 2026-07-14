@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
-    "mock": "node src/mock-cli.js"
+    "mock": "node src/mock-cli.js",
+    "test": "node --test"
   },
   "dependencies": {
     "file-box": "^1.5.5",

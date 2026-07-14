@@ -21,8 +21,11 @@ export function getRoomMessages(roomTopic, limit = 80) {
   return messages.slice(-limit)
 }
 
-export function formatRoomMessages(roomTopic, limit = 80) {
-  return getRoomMessages(roomTopic, limit)
+export function formatRoomMessages(roomTopic, limit = 80, maxChars = config.roomContextMaxChars) {
+  const text = getRoomMessages(roomTopic, limit)
     .map((item) => `[${item.time}] ${item.speaker}: ${item.text}`)
     .join('\n')
+
+  if (!maxChars || text.length <= maxChars) return text
+  return text.slice(-maxChars)
 }

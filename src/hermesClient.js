@@ -1,8 +1,9 @@
 import crypto from 'node:crypto'
 
+import { askHermesCli } from './hermesCliClient.js'
 import { config } from './config.js'
 
-function buildAgentMessage({ latest, context, metadata, mode }) {
+function buildAgentMessage({ latest, context, metadata, mode, transport = config.hermes.style }) {
   const sourceLabel = metadata?.chatType === 'private' ? '微信私聊' : '微信群'
   const lines = [
     `你是杨进(Bot)，正在处理来自${sourceLabel}的请求。`,
@@ -124,10 +125,6 @@ function signHeaders(headers, body) {
 }
 
 export async function askHermes({ userText, context = '', mode = 'chat', metadata = {} }) {
-  if (!config.hermes.apiUrl) {
-    throw new Error('未配置 HERMES_API_URL')
-  }
-
   const systemPrompt = [
     '你是一个微信工具助手，回答要简洁、准确、可直接发回微信。',
     '输出格式要求：只使用普通文本，不要使用 Markdown，不要使用 #、**、```、表格、引用块或链接语法。',
@@ -145,6 +142,19 @@ export async function askHermes({ userText, context = '', mode = 'chat', metadat
     context ? { role: 'user', content: `以下是上下文：\n${context}` } : null,
     { role: 'user', content: userText },
   ].filter(Boolean)
+
+  if (config.hermes.style === 'cli') {
+    const latest = messages.at(-1)
+    const cliPrompt = buildAgentMessage({ latest, context, metadata, mode, transport: 'cli' })
+    return {
+      async: false,
+      text: await askHermesCli(cliPrompt),
+    }
+  }
+
+  if (!config.hermes.apiUrl) {
+    throw new Error('未配置 HERMES_API_URL')
+  }
 
   const headers = {
     'Content-Type': 'application/json',

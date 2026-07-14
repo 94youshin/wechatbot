@@ -22,6 +22,24 @@ export function rememberAttachment({ topic, speaker, file }) {
   attachments.set(topic, list)
 }
 
+function formatAttachment(file, index) {
+  const lines = [
+    `附件${index + 1}：${file.name}`,
+    `大小：${file.size} 字节`,
+    `解析状态：${file.summary}`,
+  ]
+
+  if (file.kind === 'image' && file.localPath) {
+    lines.push(`图片本地路径：${file.localPath}`)
+    if (file.mimeType) lines.push(`图片 MIME 类型：${file.mimeType}`)
+    lines.push('请使用 Hermes vision/file 工具读取该图片文件，识别图片内容并结合用户问题回答。不要只根据文件名或解析状态猜测。')
+  }
+
+  if (file.text) lines.push(`正文摘录：\n${file.text}`)
+
+  return lines.join('\n')
+}
+
 export function formatRecentAttachments(topic, speaker, limit = 2) {
   const alive = cleanup(topic)
   const ownList = alive.filter((item) => !speaker || item.speaker === speaker)
@@ -30,15 +48,7 @@ export function formatRecentAttachments(topic, speaker, limit = 2) {
   if (list.length === 0) return ''
 
   return list
-    .map((item, index) => {
-      const file = item.file
-      return [
-        `附件${index + 1}：${file.name}`,
-        `大小：${file.size} 字节`,
-        `解析状态：${file.summary}`,
-        file.text ? `正文摘录：\n${file.text}` : '',
-      ].filter(Boolean).join('\n')
-    })
+    .map((item, index) => formatAttachment(item.file, index))
     .join('\n\n')
 }
 
@@ -49,7 +59,8 @@ export function formatAttachmentList(topic, limit = 8) {
   return alive
     .map((item, index) => {
       const file = item.file
-      return `${index + 1}. ${file.name}，${file.summary}，发送人：${item.speaker}`
+      const location = file.localPath ? `，路径：${file.localPath}` : ''
+      return `${index + 1}. ${file.name}，${file.summary}${location}，发送人：${item.speaker}`
     })
     .join('\n')
 }

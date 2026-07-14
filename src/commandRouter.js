@@ -5,6 +5,9 @@ import { formatRoomMessages } from './messageStore.js'
 import { ensureFriendlyPlainText } from './plainText.js'
 import { buildUserPrompt, resolveIntent } from './intentRouter.js'
 import { formatAttachmentList } from './attachmentStore.js'
+import { readBotMemory } from './botMemory.js'
+import { buildKnowledgeContext } from './knowledgeContext.js'
+import { handleKnowledgeMemoryCommand } from './knowledgeMemoryCommands.js'
 
 function createTestToneBase64({ durationMs = 700, frequency = 660, sampleRate = 8000 } = {}) {
   const samples = Math.floor(sampleRate * durationMs / 1000)
@@ -95,8 +98,21 @@ export async function routeCommand({ text, roomTopic, speaker, metadata = {} }) 
     return formatAttachmentList(roomTopic)
   }
 
+  const memoryCommandReply = handleKnowledgeMemoryCommand({
+    text: cleanText,
+    roomTopic,
+    speaker,
+  })
+  if (memoryCommandReply) return memoryCommandReply
+
   const intent = resolveIntent(cleanText)
-  const context = formatRoomMessages(roomTopic, intent.contextLimit)
+  const context = [
+    readBotMemory(),
+    buildKnowledgeContext({ roomTopic, speaker }),
+    formatRoomMessages(roomTopic, intent.contextLimit),
+  ]
+    .filter(Boolean)
+    .join('\n\n')
   const answer = await askHermes({
     mode: intent.mode,
     context,

@@ -44,6 +44,7 @@ export const config = {
   requireMention: bool(process.env.REQUIRE_MENTION, true),
   privateChatEnabled: bool(process.env.PRIVATE_CHAT_ENABLED, true),
   roomMemoryLimit: Number(process.env.ROOM_MEMORY_LIMIT || 200),
+  roomContextMaxChars: Number(process.env.ROOM_CONTEXT_MAX_CHARS || 12000),
   hermes: {
     apiUrl: process.env.HERMES_API_URL || 'http://127.0.0.1:8000/v1/chat/completions',
     apiKey: process.env.HERMES_API_KEY || '',
@@ -52,6 +53,12 @@ export const config = {
     webhookSecret: process.env.HERMES_WEBHOOK_SECRET || '',
     agentEnabled: bool(process.env.HERMES_AGENT_ENABLED, true),
     skills: splitList(process.env.HERMES_SKILLS),
+    cliCommand: process.env.HERMES_CLI_COMMAND || 'hermes',
+    cliCwd: process.env.HERMES_CLI_CWD || process.cwd(),
+    cliTimeoutMs: Number(process.env.HERMES_CLI_TIMEOUT_MS || 180000),
+    cliProxy: process.env.HERMES_CLI_PROXY || '',
+    cliNoProxy: process.env.HERMES_CLI_NO_PROXY || 'localhost,127.0.0.1,::1',
+    cliInheritProxy: bool(process.env.HERMES_CLI_INHERIT_PROXY, false),
   },
   maxReplyChars: Number(process.env.MAX_REPLY_CHARS || 1800),
   callback: {

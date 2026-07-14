@@ -1,3 +1,5 @@
+import crypto from 'node:crypto'
+import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
 
@@ -23,6 +25,39 @@ const textExtensions = new Set([
   '.yaml',
   '.yml',
 ])
+
+const imageExtensions = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp'])
+
+function sanitizeFileName(value) {
+  return String(value || 'image')
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+    .replace(/\s+/g, '_')
+    .slice(0, 120)
+}
+
+function getImageMimeType(ext) {
+  if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg'
+  if (ext === '.png') return 'image/png'
+  if (ext === '.webp') return 'image/webp'
+  if (ext === '.gif') return 'image/gif'
+  if (ext === '.bmp') return 'image/bmp'
+  return 'application/octet-stream'
+}
+
+function saveImageAttachment({ name, ext, buffer }) {
+  const dir = path.resolve(process.cwd(), 'uploads', 'images')
+  fs.mkdirSync(dir, { recursive: true })
+
+  const safeName = sanitizeFileName(name)
+  const fileName = `${Date.now()}-${crypto.randomUUID()}-${safeName}`
+  const localPath = path.join(dir, fileName)
+  fs.writeFileSync(localPath, buffer)
+
+  return {
+    localPath,
+    mimeType: getImageMimeType(ext),
+  }
+}
 
 function cleanText(value) {
   return String(value || '')
@@ -190,7 +225,20 @@ export async function parseWechatFileMessage(message) {
   let text = ''
   let supported = true
 
-  if (textExtensions.has(ext)) {
+  if (imageExtensions.has(ext)) {
+    const image = saveImageAttachment({ name, ext, buffer })
+    return {
+      name,
+      ext,
+      size: buffer.length,
+      supported: true,
+      text: '',
+      kind: 'image',
+      localPath: image.localPath,
+      mimeType: image.mimeType,
+      summary: `图片 ${name} 已保存到本地，可由 Hermes vision 工具读取：${image.localPath}`,
+    }
+  } else if (textExtensions.has(ext)) {
     text = truncateText(decodeBuffer(buffer))
   } else if (ext === '.docx') {
     text = extractDocxText(buffer)

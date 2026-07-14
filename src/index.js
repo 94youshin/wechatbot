@@ -11,6 +11,7 @@ import { parseWechatFileMessage } from './fileParser.js'
 import { formatRecentAttachments, rememberAttachment } from './attachmentStore.js'
 import { createHermesMetadata, createMessageContext } from './messageContext.js'
 import { dispatchReply, sendProgress } from './replyDispatcher.js'
+import { isDirectBotMentionText } from './mentionDetection.js'
 
 function isWechat4uTransientError(error) {
   const details = `${error?.message || ''}\n${error?.details || ''}\n${error?.stack || ''}`
@@ -28,7 +29,7 @@ function isWechat4uSessionError(error) {
     error?.name === 'AssertionError' &&
     error?.code === 2 &&
     /wechat4u[\\/]+lib[\\/]+core\.js/.test(details) &&
-    /(1101|1102) == 0/.test(details)
+    /(1101|1102|1205) == 0/.test(details)
   )
 }
 
@@ -166,15 +167,18 @@ function escapeRegExp(value) {
 
 async function getCleanRoomCommandText(message, bot) {
   const text = message.text().trim()
+  const directMention = isDirectBotMentionText(text, [config.botAlias, bot.currentUser.name()], {
+    lastLineOnly: true,
+  })
 
   let mentioned = false
   try {
     mentioned = await message.mentionSelf()
   } catch {
-    mentioned = text.includes(`@${config.botAlias}`) || text.includes(`@${bot.currentUser.name()}`)
+    mentioned = directMention
   }
 
-  if (config.requireMention && !mentioned) return ''
+  if (config.requireMention && (!mentioned || !directMention)) return ''
 
   try {
     if (mentioned && typeof message.mentionText === 'function') {
@@ -215,6 +219,10 @@ function getMessageId(message) {
   return ''
 }
 
+function isUnsupportedWechatFileError(error) {
+  return /unsupported message/i.test(error?.message || String(error || ''))
+}
+
 async function dispatchCommand({ target, context, commandText }) {
   const correlationId = context.correlationId || crypto.randomUUID()
   const requestContext = {
@@ -223,14 +231,16 @@ async function dispatchCommand({ target, context, commandText }) {
     correlationId,
   }
 
-  registerPendingRequest({
-    correlationId,
-    target,
-    roomTopic: requestContext.topic,
-    speaker: requestContext.speaker,
-    commandText,
-    chatType: requestContext.chatType,
-  })
+  if (config.hermes.style === 'webhook') {
+    registerPendingRequest({
+      correlationId,
+      target,
+      roomTopic: requestContext.topic,
+      speaker: requestContext.speaker,
+      commandText,
+      chatType: requestContext.chatType,
+    })
+  }
 
   console.log(`[${requestContext.chatType}:${requestContext.topic}] ${requestContext.speaker}: ${commandText}`)
 
@@ -248,6 +258,16 @@ async function dispatchCommand({ target, context, commandText }) {
   })
 
   if (reply && typeof reply === 'object' && reply.async) {
+    if (reply.deliveryId) {
+      registerPendingRequest({
+        correlationId: reply.deliveryId,
+        target,
+        roomTopic: requestContext.topic,
+        speaker: requestContext.speaker,
+        commandText,
+        chatType: requestContext.chatType,
+      })
+    }
     console.log(`Hermes accepted async request: ${reply.deliveryId}`)
     return
   }
@@ -260,8 +280,18 @@ async function handleFileMessage({ message, target, chatType, topic, speaker, sh
   try {
     file = await parseWechatFileMessage(message)
   } catch (error) {
+    if (isUnsupportedWechatFileError(error)) {
+      console.warn(`[${chatType}:${topic}] Ignore unsupported wechat file message from ${speaker}: ${getMessageId(message)}`)
+      if (shouldDispatch) {
+        await target.say('收到附件了，但当前微信通道没有提供可下载的文件内容。可以转发原图/原文件再试，或改发 txt、md、docx、带文本层的 pdf。')
+      }
+      return
+    }
+
     console.error('Parse wechat file failed:', error)
-    await target.say(`收到文件了，但微信侧下载或解析失败：${error.message || '未知错误'}。可以稍后重发，或换成 txt、md、docx、带文本层的 pdf 再试。`)
+    if (shouldDispatch) {
+      await target.say(`收到文件了，但微信侧下载或解析失败：${error.message || '未知错误'}。可以稍后重发，或换成 txt、md、docx、带文本层的 pdf 再试。`)
+    }
     return
   }
 
@@ -294,7 +324,6 @@ async function handleFileMessage({ message, target, chatType, topic, speaker, sh
     commandText: withAttachmentContext('', attachmentContext),
   })
 }
-
 let WechatyBuilder
 try {
   ;({ WechatyBuilder } = await import('wechaty'))
@@ -443,3 +472,4 @@ bot.start().catch((error) => {
   console.error('Bot start failed:', error)
   process.exit(1)
 })
+

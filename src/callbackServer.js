@@ -189,6 +189,17 @@ function cleanReply(reply, correlationId) {
   return ensureFriendlyPlainText(withoutCorrelationId)
 }
 
+function isHermesProgressReply(reply) {
+  const value = String(reply || '').trim()
+  return [
+    /Retrying in\s+[\d.]+s\s+\(attempt\s+\d+\/\d+\)/i,
+    /API call failed\s+\(attempt\s+\d+\/\d+\)/i,
+    /Codex\s+gpt-[\w.-]+\s+caps\s+context\s+at\s+\d+K/i,
+    /auto-compaction\s+was\s+raised\s+to\s+\d+%/i,
+    /Opt\s+back\s+out:\s+hermes\s+config\s+set\s+compression\./i,
+  ].some((pattern) => pattern.test(value))
+}
+
 export function getCallbackUrl() {
   if (!config.callback.publicUrl) return ''
   return `${config.callback.publicUrl.replace(/\/$/, '')}${config.callback.path}`
@@ -232,6 +243,12 @@ export function startCallbackServer() {
       const audioReply = pickAudioReply(payload)
       const audioFileBox = createAudioFileBox(audioReply)
       if (audioFileBox) {
+        if (pendingRequest.delivering) {
+          response.writeHead(200, { 'Content-Type': 'application/json' })
+          response.end(JSON.stringify({ ok: true, correlationId, duplicate: true }))
+          return
+        }
+        pendingRequest.delivering = true
         await pendingRequest.target.say(audioFileBox)
         pending.delete(correlationId)
         cleanupPending()
@@ -242,9 +259,21 @@ export function startCallbackServer() {
       }
 
       const cleanedReply = cleanReply(rawReply, correlationId)
+      if (isHermesProgressReply(cleanedReply)) {
+        response.writeHead(200, { 'Content-Type': 'application/json' })
+        response.end(JSON.stringify({ ok: true, correlationId, ignored: 'progress' }))
+        return
+      }
+
       const reply = isWeakAnswer(cleanedReply)
         ? unknownReply({ speaker: pendingRequest.speaker, text: pendingRequest.commandText })
         : cleanedReply
+      if (pendingRequest.delivering) {
+        response.writeHead(200, { 'Content-Type': 'application/json' })
+        response.end(JSON.stringify({ ok: true, correlationId, duplicate: true }))
+        return
+      }
+      pendingRequest.delivering = true
       if (reply) {
         await pendingRequest.target.say(reply)
       }

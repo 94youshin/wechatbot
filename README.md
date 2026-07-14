@@ -272,3 +272,16 @@ CALLBACK_CORRELATION_ID: uuid
 ```
 
 也兼容 `voiceUrl`、`audioBase64`、`voiceBase64`、`audioPath`、`voicePath`、`fileBox` 等字段。
+
+## 长期知识库
+
+机器人支持通过明确的微信命令维护长期知识库，例如：
+
+```text
+@杨进(Bot) 记住全局：国家项目默认 TAPD workspace_id 是 60166574
+@杨进(Bot) 记住本群：本群主要讨论一表通研发和上线问题
+@杨进(Bot) 记住人员 张三：张三负责前端页面和交互问题
+@杨进(Bot) 查看记忆
+```
+
+详细说明见 [KNOWLEDGE_MEMORY.md](KNOWLEDGE_MEMORY.md)。
