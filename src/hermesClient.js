@@ -57,7 +57,7 @@ function buildWebhookPayload({ messages, metadata, mode }) {
       enabled: config.hermes.agentEnabled,
       skills: config.hermes.skills,
       toolUse: 'auto',
-      responseMode: 'deliver',
+      responseMode: 'callback',
     },
     ...metadata,
   }

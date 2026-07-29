@@ -1,6 +1,6 @@
 # WeChat Hermes Bot
 
-微信 Hermes 工具机器人。机器人在群聊中接收 `@杨进(Bot)` 消息，在私聊中接收指定用户消息，转发给 Hermes Webhook；Hermes 处理完成后由 Gateway deliver 到机器人回调接口，机器人再把结果发回原群或原私聊。
+微信 Hermes 工具机器人。机器人在群聊中接收 `@杨进(Bot)` 消息，在私聊中接收指定用户消息，转发给 Hermes Webhook；Hermes 处理完成后由 Gateway callback 到机器人回调接口，机器人再把结果发回原群或原私聊。
 
 ## 调用链路
 
@@ -9,7 +9,7 @@
   -> Wechaty 收到消息
   -> POST 到 Hermes Webhook
   -> Hermes Agent 使用订阅中声明的 skills 处理
-  -> Hermes Gateway deliver webhook 到机器人
+  -> Hermes Gateway callback 到机器人
   -> 机器人根据 correlationId 找到原群或原私聊并回复
 ```
 
@@ -36,7 +36,7 @@ flowchart LR
   subgraph HERMES["Hermes Gateway / Agent"]
     Webhook["Webhook 订阅\nyangj280bot"]
     Agent["Hermes Agent\nSkills 执行"]
-    Deliver["deliver webhook\n异步结果投递"]
+    Deliver["callbackUrl\n异步结果投递"]
   end
 
   subgraph SKILLS["可调用能力"]
@@ -73,7 +73,7 @@ flowchart LR
 
 ## Hermes Webhook 订阅
 
-Webhook 要执行 agent/skills 操作，订阅时必须显式声明 `--skills`。结果回到微信群或私聊，不应要求 agent 自己调用 HTTP POST，而应交给 Hermes Gateway 的 `--deliver webhook` 负责投递。
+Webhook 要执行 agent/skills 操作，订阅时必须显式声明 `--skills`。结果回到微信群或私聊时，不使用 `--deliver webhook`；当前 Hermes 版本应保持 `Deliver: log`，由机器人 payload 中的 `callbackUrl` 和 `agent.responseMode=callback` 触发 HTTP 回调。
 
 ```bash
 hermes webhook remove yangj280bot
@@ -81,8 +81,7 @@ hermes webhook remove yangj280bot
 hermes webhook subscribe yangj280bot \
   --secret "你的HermesWebhook密钥" \
   --skills "hermes-agent,webhook-integration,humanizer,ocr-and-documents,nano-pdf,powerpoint,architecture-diagram,dameng-database" \
-  --deliver webhook \
-  --deliver-chat-id "http://192.168.0.209:9444/hermes/callback" \
+  --deliver log \
   --description "杨进(Bot)微信工具助手" \
   --prompt "{message}"
 
@@ -123,6 +122,9 @@ PRIVATE_CHAT_ENABLED=true
 ALLOWED_PRIVATE_USERS=杨进,杨进(Bot),杨进（Bot）
 PROGRESS_NOTICE_ENABLED=false
 CALLBACK_PROGRESS_NOTICE_ENABLED=true
+WECHAT_MESSAGE_DEBUG_ENABLED=true
+WECHAT_MESSAGE_STATS_INTERVAL_MS=60000
+WECHAT_MESSAGE_PREVIEW_CHARS=240
 REQUEST_STATUS_ENABLED=true
 REQUEST_STATUS_INTERVAL_MS=30000
 
@@ -144,6 +146,8 @@ CALLBACK_PATH=/hermes/callback
 - `ALLOWED_PRIVATE_USERS` 用于指定可私聊机器人的微信昵称；默认兼容 `杨进`、`杨进(Bot)`、`杨进（Bot）`，中英文括号会自动归一化。
 - `PROGRESS_NOTICE_ENABLED=true` 后，机器人会在提交 Hermes 前先回复一条“正在处理”的提示；默认关闭，避免群里消息过多。
 - `CALLBACK_PROGRESS_NOTICE_ENABLED=true` 后，Hermes 的 `Working — iteration ...` 长任务进度会同步发回原群聊/私聊；重试、压缩等噪音仍只记日志。
+- `WECHAT_MESSAGE_DEBUG_ENABLED=true` 后，机器人会记录每条 Wechaty 消息事件的入口、说话人、类型、文本预览和过滤原因；如果只看到 heartbeat 而没有 `[WeChat Message Event]`，说明微信事件没有进入 bot。
+- `WECHAT_MESSAGE_STATS_INTERVAL_MS` 控制定时输出消息统计的间隔；`WECHAT_MESSAGE_PREVIEW_CHARS` 控制消息预览截断长度。
 - `REQUEST_STATUS_ENABLED=true` 后，控制台会显示 Hermes 请求的排队、受理、进度、完成状态；`REQUEST_STATUS_INTERVAL_MS` 控制活跃请求汇总间隔。
 - `CALLBACK_PUBLIC_URL` 必须是 Hermes 服务器能够访问到的机器人回调地址。
 

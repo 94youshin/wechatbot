@@ -126,6 +126,129 @@ function installProcessErrorGuards() {
 
 installProcessErrorGuards()
 
+const messageDiagnostics = {
+  total: 0,
+  selfIgnored: 0,
+  room: 0,
+  private: 0,
+  dispatched: 0,
+  ignoredRoom: 0,
+  ignoredUser: 0,
+  ignoredMention: 0,
+  ignoredEmpty: 0,
+  file: 0,
+  errors: 0,
+  lastEventAt: 0,
+  lastDispatchAt: 0,
+}
+
+function debugLog(message, ...args) {
+  if (!config.wechatMessageDebugEnabled) return
+  logInfo(message, ...args)
+}
+
+function formatListForLog(list) {
+  return list.length > 0 ? list.join('|') : '(none)'
+}
+
+function boolForLog(value) {
+  return value ? 'true' : 'false'
+}
+
+function truncateForLog(value, maxChars = config.wechatMessagePreviewChars) {
+  const text = String(value || '').replace(/\s+/g, ' ').trim()
+  if (text.length <= maxChars) return text
+  return `${text.slice(0, maxChars)}...`
+}
+
+function elapsedForLog(timestamp) {
+  if (!timestamp) return 'never'
+  return `${Math.round((Date.now() - timestamp) / 1000)}s ago`
+}
+
+function getContactName(contact) {
+  try {
+    if (typeof contact?.name === 'function') return contact.name()
+  } catch {
+    return ''
+  }
+  return ''
+}
+
+function getContactId(contact) {
+  if (!contact) return ''
+  if (typeof contact.id === 'string') return contact.id
+  if (typeof contact.id === 'function') {
+    try {
+      return contact.id()
+    } catch {
+      return ''
+    }
+  }
+  return ''
+}
+
+function getMessageTypeName(bot, type) {
+  const types = bot?.Message?.Type || {}
+  for (const [name, value] of Object.entries(types)) {
+    if (value === type) return name
+  }
+  return 'Unknown'
+}
+
+function logStartupDiagnostics() {
+  logInfo(
+    [
+      '[Startup Config]',
+      `pid=${process.pid}`,
+      `cwd=${process.cwd()}`,
+      `botName=${config.botName}`,
+      `botAlias=${config.botAlias}`,
+      `requireMention=${boolForLog(config.requireMention)}`,
+      `privateChatEnabled=${boolForLog(config.privateChatEnabled)}`,
+      `allowedRooms=${formatListForLog(config.allowedRoomTopics)}`,
+      `allowedUsers=${formatListForLog(config.allowedUsers)}`,
+      `allowedPrivateUsers=${formatListForLog(config.allowedPrivateUsers)}`,
+      `messageDebug=${boolForLog(config.wechatMessageDebugEnabled)}`,
+      `messageStatsIntervalMs=${config.wechatMessageStatsIntervalMs}`,
+    ].join(' | ')
+  )
+  logInfo(
+    [
+      '[Hermes Config]',
+      `style=${config.hermes.style}`,
+      `apiUrl=${config.hermes.apiUrl}`,
+      `agentEnabled=${boolForLog(config.hermes.agentEnabled)}`,
+      `skills=${formatListForLog(config.hermes.skills)}`,
+      `webhookSecret=${config.hermes.webhookSecret ? `set:${config.hermes.webhookSecret.length}` : 'empty'}`,
+      `callback=${config.callback.enabled ? getCallbackUrl() || '(enabled:no-public-url)' : 'disabled'}`,
+    ].join(' | ')
+  )
+}
+
+function logMessageDiagnostics(reason = 'interval') {
+  if (!config.wechatMessageDebugEnabled) return
+  logInfo(
+    [
+      '[WeChat Message Stats]',
+      `reason=${reason}`,
+      `total=${messageDiagnostics.total}`,
+      `room=${messageDiagnostics.room}`,
+      `private=${messageDiagnostics.private}`,
+      `selfIgnored=${messageDiagnostics.selfIgnored}`,
+      `ignoredRoom=${messageDiagnostics.ignoredRoom}`,
+      `ignoredUser=${messageDiagnostics.ignoredUser}`,
+      `ignoredMention=${messageDiagnostics.ignoredMention}`,
+      `ignoredEmpty=${messageDiagnostics.ignoredEmpty}`,
+      `file=${messageDiagnostics.file}`,
+      `dispatched=${messageDiagnostics.dispatched}`,
+      `errors=${messageDiagnostics.errors}`,
+      `lastEvent=${elapsedForLog(messageDiagnostics.lastEventAt)}`,
+      `lastDispatch=${elapsedForLog(messageDiagnostics.lastDispatchAt)}`,
+    ].join(' | ')
+  )
+}
+
 function normalizeName(value) {
   return String(value || '')
     .replace(/（/g, '(')
@@ -157,37 +280,81 @@ function escapeRegExp(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-async function getCleanRoomCommandText(message, bot) {
+async function analyzeRoomCommandText(message, bot) {
   const text = message.text().trim()
-  const directMention = isDirectBotMentionText(text, [config.botAlias, bot.currentUser.name()], {
+  const botNames = [config.botAlias, bot.currentUser.name()].filter(Boolean)
+  const directMention = isDirectBotMentionText(text, botNames, {
     lastLineOnly: true,
   })
 
   let mentioned = false
+  let mentionSelfError = ''
   try {
     mentioned = await message.mentionSelf()
-  } catch {
+  } catch (error) {
+    mentionSelfError = error.message || String(error)
     mentioned = directMention
   }
 
-  if (config.requireMention && (!mentioned || !directMention)) return ''
+  if (config.requireMention && (!mentioned || !directMention)) {
+    return {
+      commandText: '',
+      directMention,
+      mentioned,
+      mentionSelfError,
+      mentionText: '',
+      source: 'ignored',
+      reason: `requireMention=true but mentionSelf=${boolForLog(mentioned)} directMention=${boolForLog(directMention)}`,
+      botNames,
+      textPreview: truncateForLog(text),
+    }
+  }
 
+  let mentionText = ''
+  let mentionTextError = ''
   try {
     if (mentioned && typeof message.mentionText === 'function') {
-      const mentionText = await message.mentionText()
-      if (mentionText) return mentionText.trim()
+      mentionText = await message.mentionText()
+      if (mentionText) {
+        return {
+          commandText: mentionText.trim(),
+          directMention,
+          mentioned,
+          mentionSelfError,
+          mentionText: truncateForLog(mentionText),
+          mentionTextError,
+          source: 'mentionText',
+          reason: '',
+          botNames,
+          textPreview: truncateForLog(text),
+        }
+      }
     }
-  } catch {
+  } catch (error) {
+    mentionTextError = error.message || String(error)
     // Some puppets do not support mentionText. Fall back to simple cleanup.
   }
 
   const botAlias = escapeRegExp(config.botAlias)
   const currentUserName = escapeRegExp(bot.currentUser.name())
 
-  return text
+  const commandText = text
     .replace(new RegExp(`@${botAlias}\\s*`, 'g'), '')
     .replace(new RegExp(`@${currentUserName}\\s*`, 'g'), '')
     .trim()
+
+  return {
+    commandText,
+    directMention,
+    mentioned,
+    mentionSelfError,
+    mentionText: truncateForLog(mentionText),
+    mentionTextError,
+    source: 'fallback-cleanup',
+    reason: commandText ? '' : 'command text empty after mention cleanup',
+    botNames,
+    textPreview: truncateForLog(text),
+  }
 }
 
 function getPrivateCommandText(message) {
@@ -333,6 +500,8 @@ const bot = WechatyBuilder.build({
   name: config.botName,
 })
 
+logStartupDiagnostics()
+
 createWechatHealthMonitor(bot, {
   onSessionError: handleWechatSessionError,
 })
@@ -354,22 +523,55 @@ bot.on('logout', (user) => {
 bot.on('message', async (message) => {
   let replyTarget = null
   let speaker = ''
+  const messageId = getMessageId(message)
 
   try {
-    if (message.self()) return
+    messageDiagnostics.total += 1
+    messageDiagnostics.lastEventAt = Date.now()
+
+    const selfMessage = message.self()
+    const messageType = message.type()
+    const messageTypeName = getMessageTypeName(bot, messageType)
+    debugLog(
+      `[WeChat Message Event] id=${messageId || '-'} type=${messageTypeName}(${messageType}) self=${boolForLog(selfMessage)}`
+    )
+
+    if (selfMessage) {
+      messageDiagnostics.selfIgnored += 1
+      debugLog(`[WeChat Message Ignored] id=${messageId || '-'} reason=self-message`)
+      return
+    }
 
     const room = message.room()
     const talker = message.talker()
-    speaker = talker.name()
-    const messageType = message.type()
+    speaker = getContactName(talker)
+    const talkerId = getContactId(talker)
     const isTextMessage = messageType === bot.Message.Type.Text
     const rawText = isTextMessage ? message.text().trim() : ''
 
     if (room) {
+      messageDiagnostics.room += 1
       const roomTopic = await room.topic()
       replyTarget = room
+      debugLog(
+        [
+          '[WeChat Room Message]',
+          `id=${messageId || '-'}`,
+          `room=${roomTopic || '-'}`,
+          `speaker=${speaker || '-'}`,
+          `talkerId=${talkerId || '-'}`,
+          `type=${messageTypeName}`,
+          `text="${truncateForLog(rawText)}"`,
+        ].join(' | ')
+      )
 
-      if (!isAllowedRoom(roomTopic)) return
+      if (!isAllowedRoom(roomTopic)) {
+        messageDiagnostics.ignoredRoom += 1
+        debugLog(
+          `[WeChat Message Ignored] id=${messageId || '-'} reason=room-not-allowed room=${roomTopic || '-'} allowedRooms=${formatListForLog(config.allowedRoomTopics)}`
+        )
+        return
+      }
 
       rememberRoomMessage({
         roomTopic,
@@ -378,11 +580,18 @@ bot.on('message', async (message) => {
       })
 
       if (!isAllowedUser(speaker)) {
-        logInfo(`Ignore unauthorized room user: ${speaker}`)
+        messageDiagnostics.ignoredUser += 1
+        logInfo(
+          `Ignore unauthorized room user: ${speaker} | id=${messageId || '-'} | room=${roomTopic || '-'} | allowedUsers=${formatListForLog(config.allowedUsers)}`
+        )
         return
       }
 
       if (!isTextMessage) {
+        messageDiagnostics.file += 1
+        debugLog(
+          `[WeChat Room File] id=${messageId || '-'} room=${roomTopic || '-'} speaker=${speaker || '-'} dispatch=false type=${messageTypeName}`
+        )
         await handleFileMessage({
           message,
           target: room,
@@ -394,8 +603,32 @@ bot.on('message', async (message) => {
         return
       }
 
-      const commandText = await getCleanRoomCommandText(message, bot)
-      if (!commandText) return
+      const roomCommand = await analyzeRoomCommandText(message, bot)
+      debugLog(
+        [
+          '[WeChat Room Mention Check]',
+          `id=${messageId || '-'}`,
+          `room=${roomTopic || '-'}`,
+          `speaker=${speaker || '-'}`,
+          `requireMention=${boolForLog(config.requireMention)}`,
+          `mentionSelf=${boolForLog(roomCommand.mentioned)}`,
+          `directMention=${boolForLog(roomCommand.directMention)}`,
+          `source=${roomCommand.source}`,
+          `botNames=${formatListForLog(roomCommand.botNames)}`,
+          roomCommand.mentionSelfError ? `mentionSelfError=${truncateForLog(roomCommand.mentionSelfError)}` : '',
+          roomCommand.mentionTextError ? `mentionTextError=${truncateForLog(roomCommand.mentionTextError)}` : '',
+          `commandLen=${roomCommand.commandText.length}`,
+          `text="${roomCommand.textPreview}"`,
+        ].filter(Boolean).join(' | ')
+      )
+      const commandText = roomCommand.commandText
+      if (!commandText) {
+        messageDiagnostics.ignoredMention += 1
+        debugLog(
+          `[WeChat Message Ignored] id=${messageId || '-'} reason=${roomCommand.reason || 'empty-room-command'} room=${roomTopic || '-'} speaker=${speaker || '-'}`
+        )
+        return
+      }
       const attachmentContext = shouldAttachRecentFiles(commandText)
         ? formatRecentAttachments(roomTopic, speaker)
         : ''
@@ -415,17 +648,39 @@ bot.on('message', async (message) => {
         context,
         commandText: withAttachmentContext(commandText, attachmentContext),
       })
+      messageDiagnostics.dispatched += 1
+      messageDiagnostics.lastDispatchAt = Date.now()
       return
     }
 
+    messageDiagnostics.private += 1
     replyTarget = talker
+    debugLog(
+      [
+        '[WeChat Private Message]',
+        `id=${messageId || '-'}`,
+        `speaker=${speaker || '-'}`,
+        `talkerId=${talkerId || '-'}`,
+        `type=${messageTypeName}`,
+        `privateChatEnabled=${boolForLog(config.privateChatEnabled)}`,
+        `text="${truncateForLog(rawText)}"`,
+      ].join(' | ')
+    )
+
     if (!isAllowedPrivateUser(speaker)) {
-      logInfo(`Ignore unauthorized private user: ${speaker}`)
+      messageDiagnostics.ignoredUser += 1
+      logInfo(
+        `Ignore unauthorized private user: ${speaker} | id=${messageId || '-'} | allowedPrivateUsers=${formatListForLog(config.allowedPrivateUsers)}`
+      )
       return
     }
 
     const privateTopic = `私聊:${speaker}`
     if (!isTextMessage) {
+      messageDiagnostics.file += 1
+      debugLog(
+        `[WeChat Private File] id=${messageId || '-'} speaker=${speaker || '-'} dispatch=true type=${messageTypeName}`
+      )
       await handleFileMessage({
         message,
         target: talker,
@@ -444,7 +699,11 @@ bot.on('message', async (message) => {
     })
 
     const commandText = getPrivateCommandText(message)
-    if (!commandText) return
+    if (!commandText) {
+      messageDiagnostics.ignoredEmpty += 1
+      debugLog(`[WeChat Message Ignored] id=${messageId || '-'} reason=empty-private-text speaker=${speaker || '-'}`)
+      return
+    }
     const attachmentContext = shouldAttachRecentFiles(commandText)
       ? formatRecentAttachments(privateTopic, speaker)
       : ''
@@ -463,7 +722,10 @@ bot.on('message', async (message) => {
       context,
       commandText: withAttachmentContext(commandText, attachmentContext),
     })
+    messageDiagnostics.dispatched += 1
+    messageDiagnostics.lastDispatchAt = Date.now()
   } catch (error) {
+    messageDiagnostics.errors += 1
     logError('Message handling failed:', error)
     if (replyTarget) {
       await replyTarget.say(errorReply({ speaker, error }))
@@ -477,8 +739,15 @@ startRequestTrackerConsoleReporter({
   intervalMs: config.requestStatusIntervalMs,
 })
 
+if (config.wechatMessageDebugEnabled && config.wechatMessageStatsIntervalMs > 0) {
+  const diagnosticsTimer = setInterval(
+    () => logMessageDiagnostics(),
+    config.wechatMessageStatsIntervalMs
+  )
+  diagnosticsTimer.unref?.()
+}
+
 bot.start().catch((error) => {
   logError('Bot start failed:', error)
   process.exit(1)
 })
-
