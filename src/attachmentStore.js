@@ -33,6 +33,9 @@ function formatAttachment(file, index) {
     lines.push(`图片本地路径：${file.localPath}`)
     if (file.mimeType) lines.push(`图片 MIME 类型：${file.mimeType}`)
     lines.push('请使用 Hermes vision/file 工具读取该图片文件，识别图片内容并结合用户问题回答。不要只根据文件名或解析状态猜测。')
+  } else if (file.localPath) {
+    lines.push(`文件本地路径：${file.localPath}`)
+    lines.push('请使用 Hermes 文件/表格/代码工具读取该文件路径，结合文件真实内容回答。不要只根据文件名或解析状态猜测。')
   }
 
   if (file.text) lines.push(`正文摘录：\n${file.text}`)

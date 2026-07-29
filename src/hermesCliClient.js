@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 
 import { config } from './config.js'
+import { logInfo } from './logging.js'
 
 function parseCommand(value) {
   const text = String(value || '').trim()
@@ -51,7 +52,7 @@ let cliQueue = Promise.resolve()
 function runHermesCli(prompt) {
   const { command, args } = parseCommand(config.hermes.cliCommand)
   const startedAt = Date.now()
-  console.log(`Hermes CLI start: prompt_len=${String(prompt || '').length}`)
+  logInfo(`Hermes CLI start: prompt_len=${String(prompt || '').length}`)
 
   return new Promise((resolve, reject) => {
     const child = spawn(command, [...args, '-z', prompt], {
@@ -80,7 +81,7 @@ function runHermesCli(prompt) {
     })
     child.on('exit', (code, signal) => {
       clearTimeout(timer)
-      console.log(`Hermes CLI exit: code=${code}, signal=${signal}, time=${((Date.now() - startedAt) / 1000).toFixed(1)}s`)
+      logInfo(`Hermes CLI exit: code=${code}, signal=${signal}, time=${((Date.now() - startedAt) / 1000).toFixed(1)}s`)
       if (code === 0) {
         resolve(stdout.trim())
         return

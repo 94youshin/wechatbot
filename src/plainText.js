@@ -23,8 +23,6 @@ export function toPlainText(input) {
   text = text.replace(/^\s*:?-{3,}:?\s*(\s+:?-{3,}:?\s*)+$/gm, '')
   text = text.replace(/\*\*([^*]+)\*\*/g, '$1')
   text = text.replace(/\*([^*]+)\*/g, '$1')
-  text = text.replace(/__([^_]+)__/g, '$1')
-  text = text.replace(/_([^_]+)_/g, '$1')
   text = text.replace(/~~([^~]+)~~/g, '$1')
   text = text.replace(/\n{3,}/g, '\n\n')
 

@@ -102,6 +102,11 @@ systemctl --user restart hermes-gateway
 - `replyDispatcher`：统一处理文本、长文本分段、音频/文件回复，后续可继续扩展图片、文档等回复类型。
 - `attachmentStore`：保存最近附件解析结果，支持后续按会话引用文件上下文。
 
+附件处理策略：
+- 图片会保存到 `uploads/images/`，并把本地路径交给 Hermes vision/file 工具读取。
+- `.xlsx`、`.xls`、`.csv`、`.pdf`、`.docx`、`.txt` 等常见文件会保存到 `uploads/files/`，附件上下文会携带 `localPath`，提示 Hermes 使用文件/表格/代码工具读取真实文件内容。
+- 机器人侧只做轻量文本提取和上下文缓存；复杂 Excel、多 sheet、大文件、扫描件 PDF 等分析交给 Hermes 工具完成，避免把大文件内容直接塞进 prompt。
+
 这样可以保留当前 Wechaty 接入方式，同时让 Hermes 对接、消息上下文、回复分发和附件管理解耦，后续替换微信协议或扩展更多消息类型时影响更小。
 
 ## 配置
@@ -117,6 +122,9 @@ ALLOWED_USERS=
 PRIVATE_CHAT_ENABLED=true
 ALLOWED_PRIVATE_USERS=杨进,杨进(Bot),杨进（Bot）
 PROGRESS_NOTICE_ENABLED=false
+CALLBACK_PROGRESS_NOTICE_ENABLED=true
+REQUEST_STATUS_ENABLED=true
+REQUEST_STATUS_INTERVAL_MS=30000
 
 HERMES_API_URL=http://192.168.0.209:9443/webhooks/yangj280bot
 HERMES_API_STYLE=webhook
@@ -135,6 +143,8 @@ CALLBACK_PATH=/hermes/callback
 - `PRIVATE_CHAT_ENABLED=true` 后支持私聊。
 - `ALLOWED_PRIVATE_USERS` 用于指定可私聊机器人的微信昵称；默认兼容 `杨进`、`杨进(Bot)`、`杨进（Bot）`，中英文括号会自动归一化。
 - `PROGRESS_NOTICE_ENABLED=true` 后，机器人会在提交 Hermes 前先回复一条“正在处理”的提示；默认关闭，避免群里消息过多。
+- `CALLBACK_PROGRESS_NOTICE_ENABLED=true` 后，Hermes 的 `Working — iteration ...` 长任务进度会同步发回原群聊/私聊；重试、压缩等噪音仍只记日志。
+- `REQUEST_STATUS_ENABLED=true` 后，控制台会显示 Hermes 请求的排队、受理、进度、完成状态；`REQUEST_STATUS_INTERVAL_MS` 控制活跃请求汇总间隔。
 - `CALLBACK_PUBLIC_URL` 必须是 Hermes 服务器能够访问到的机器人回调地址。
 
 ## 本地运行
@@ -285,3 +295,22 @@ CALLBACK_CORRELATION_ID: uuid
 ```
 
 详细说明见 [KNOWLEDGE_MEMORY.md](KNOWLEDGE_MEMORY.md)。
+
+## Windows 维护脚本
+
+Windows 环境可使用 PowerShell 维护脚本：
+
+```powershell
+.\scripts\botctl.ps1 start
+.\scripts\botctl.ps1 status
+.\scripts\botctl.ps1 logs
+.\scripts\botctl.ps1 stop
+```
+
+CMD 中也可以使用：
+
+```bat
+scripts\botctl.bat status
+```
+
+详细说明见 [WINDOWS_BOTCTL.md](WINDOWS_BOTCTL.md)。

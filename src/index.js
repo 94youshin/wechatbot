@@ -9,28 +9,20 @@ import { rememberRoomMessage } from './messageStore.js'
 import { routeCommand } from './commandRouter.js'
 import { parseWechatFileMessage } from './fileParser.js'
 import { formatRecentAttachments, rememberAttachment } from './attachmentStore.js'
+import { shouldAttachRecentFiles } from './attachmentContextPolicy.js'
 import { createHermesMetadata, createMessageContext } from './messageContext.js'
 import { dispatchReply, sendProgress } from './replyDispatcher.js'
 import { isDirectBotMentionText } from './mentionDetection.js'
+import { classifyWechatRuntimeError, createWechatHealthMonitor } from './wechatHealthMonitor.js'
+import { requestTracker, startRequestTrackerConsoleReporter } from './requestTracker.js'
+import { logError, logInfo, logWarn } from './logging.js'
 
 function isWechat4uTransientError(error) {
-  const details = `${error?.message || ''}\n${error?.details || ''}\n${error?.stack || ''}`
-  return (
-    error?.name === 'AssertionError' &&
-    error?.code === 2 &&
-    /wechat4u[\\/]+lib[\\/]+core\.js/.test(details) &&
-    /3 == 0/.test(details)
-  )
+  return classifyWechatRuntimeError(error) === 'transient'
 }
 
 function isWechat4uSessionError(error) {
-  const details = `${error?.message || ''}\n${error?.details || ''}\n${error?.stack || ''}`
-  return (
-    error?.name === 'AssertionError' &&
-    error?.code === 2 &&
-    /wechat4u[\\/]+lib[\\/]+core\.js/.test(details) &&
-    /(1101|1102|1205) == 0/.test(details)
-  )
+  return classifyWechatRuntimeError(error) === 'session'
 }
 
 function getLoginRetryStateFile() {
@@ -67,9 +59,9 @@ function cleanupWechatLoginState() {
     if (!fs.existsSync(file)) continue
     try {
       fs.renameSync(file, `${file}.invalid-${Date.now()}`)
-      console.warn(`Moved invalid WeChat login state: ${file}`)
+      logWarn(`Moved invalid WeChat login state: ${file}`)
     } catch (error) {
-      console.warn(`Failed to move invalid WeChat login state ${file}:`, error.message)
+      logWarn(`Failed to move invalid WeChat login state ${file}:`, error.message)
     }
   }
 }
@@ -86,13 +78,13 @@ function handleWechatSessionError() {
   })
 
   if (failures < retryLimit) {
-    console.error(
+    logError(
       `WeChat login session check failed (${failures}/${retryLimit}). Keeping local login state for retry, then exiting.`
     )
     return
   }
 
-  console.error(
+  logError(
     `WeChat login session failed ${failures} times. Moving local login state aside for QR re-login.`
   )
   cleanupWechatLoginState()
@@ -102,7 +94,7 @@ function handleWechatSessionError() {
 function installProcessErrorGuards() {
   process.on('uncaughtException', (error) => {
     if (isWechat4uTransientError(error)) {
-      console.warn('Ignore transient wechat4u assertion:', error.message)
+      logWarn('Ignore transient wechat4u assertion:', error.message)
       return
     }
 
@@ -112,13 +104,13 @@ function installProcessErrorGuards() {
       return
     }
 
-    console.error('uncaughtException:', error)
+    logError('uncaughtException:', error)
     setTimeout(() => process.exit(1), 100)
   })
 
   process.on('unhandledRejection', (reason) => {
     if (isWechat4uTransientError(reason)) {
-      console.warn('Ignore transient wechat4u rejection:', reason.message)
+      logWarn('Ignore transient wechat4u rejection:', reason.message)
       return
     }
 
@@ -128,7 +120,7 @@ function installProcessErrorGuards() {
       return
     }
 
-    console.error('unhandledRejection:', reason)
+    logError('unhandledRejection:', reason)
   })
 }
 
@@ -240,9 +232,10 @@ async function dispatchCommand({ target, context, commandText }) {
       commandText,
       chatType: requestContext.chatType,
     })
+    logInfo(`[Hermes Queued] ${correlationId} | ${requestContext.chatType}:${requestContext.topic} | ${requestContext.speaker}`)
   }
 
-  console.log(`[${requestContext.chatType}:${requestContext.topic}] ${requestContext.speaker}: ${commandText}`)
+  logInfo(`[${requestContext.chatType}:${requestContext.topic}] ${requestContext.speaker}: ${commandText}`)
 
   if (config.progressNoticeEnabled) {
     await sendProgress(target, '收到，我正在处理，请稍等一下。')
@@ -259,6 +252,7 @@ async function dispatchCommand({ target, context, commandText }) {
 
   if (reply && typeof reply === 'object' && reply.async) {
     if (reply.deliveryId) {
+      const accepted = requestTracker.link(correlationId, reply.deliveryId)
       registerPendingRequest({
         correlationId: reply.deliveryId,
         target,
@@ -267,8 +261,11 @@ async function dispatchCommand({ target, context, commandText }) {
         commandText,
         chatType: requestContext.chatType,
       })
+      if (accepted) {
+        logInfo(`[Hermes Accepted] ${accepted.id} | ${requestContext.chatType}:${requestContext.topic} | ${requestContext.speaker}`)
+      }
     }
-    console.log(`Hermes accepted async request: ${reply.deliveryId}`)
+    logInfo(`Hermes accepted async request: ${reply.deliveryId}`)
     return
   }
 
@@ -281,14 +278,14 @@ async function handleFileMessage({ message, target, chatType, topic, speaker, sh
     file = await parseWechatFileMessage(message)
   } catch (error) {
     if (isUnsupportedWechatFileError(error)) {
-      console.warn(`[${chatType}:${topic}] Ignore unsupported wechat file message from ${speaker}: ${getMessageId(message)}`)
+      logWarn(`[${chatType}:${topic}] Ignore unsupported wechat file message from ${speaker}: ${getMessageId(message)}`)
       if (shouldDispatch) {
         await target.say('收到附件了，但当前微信通道没有提供可下载的文件内容。可以转发原图/原文件再试，或改发 txt、md、docx、带文本层的 pdf。')
       }
       return
     }
 
-    console.error('Parse wechat file failed:', error)
+    logError('Parse wechat file failed:', error)
     if (shouldDispatch) {
       await target.say(`收到文件了，但微信侧下载或解析失败：${error.message || '未知错误'}。可以稍后重发，或换成 txt、md、docx、带文本层的 pdf 再试。`)
     }
@@ -302,7 +299,7 @@ async function handleFileMessage({ message, target, chatType, topic, speaker, sh
     text: `[文件] ${file.name}：${file.summary}`,
   })
 
-  console.log(`[${chatType}:${topic}] ${speaker} uploaded file: ${file.name}`)
+  logInfo(`[${chatType}:${topic}] ${speaker} uploaded file: ${file.name}`)
 
   if (!shouldDispatch) return
 
@@ -328,7 +325,7 @@ let WechatyBuilder
 try {
   ;({ WechatyBuilder } = await import('wechaty'))
 } catch {
-  console.error('未安装 wechaty 依赖。请先执行 npm install，或运行 npm run mock 测试后台逻辑。')
+  logError('未安装 wechaty 依赖。请先执行 npm install，或运行 npm run mock 测试后台逻辑。')
   process.exit(1)
 }
 
@@ -336,18 +333,22 @@ const bot = WechatyBuilder.build({
   name: config.botName,
 })
 
+createWechatHealthMonitor(bot, {
+  onSessionError: handleWechatSessionError,
+})
+
 bot.on('scan', (qrcode, status) => {
-  console.log(`Scan QR Code to login: ${status}`)
-  console.log(`Open QR Code: https://wechaty.js.org/qrcode/${encodeURIComponent(qrcode)}`)
+  logInfo(`Scan QR Code to login: ${status}`)
+  logInfo(`Open QR Code: https://wechaty.js.org/qrcode/${encodeURIComponent(qrcode)}`)
 })
 
 bot.on('login', (user) => {
   clearLoginRetryState()
-  console.log(`${user.name()} logged in`)
+  logInfo(`${user.name()} logged in`)
 })
 
 bot.on('logout', (user) => {
-  console.log(`${user.name()} logged out`)
+  logInfo(`${user.name()} logged out`)
 })
 
 bot.on('message', async (message) => {
@@ -377,7 +378,7 @@ bot.on('message', async (message) => {
       })
 
       if (!isAllowedUser(speaker)) {
-        console.log(`Ignore unauthorized room user: ${speaker}`)
+        logInfo(`Ignore unauthorized room user: ${speaker}`)
         return
       }
 
@@ -395,7 +396,9 @@ bot.on('message', async (message) => {
 
       const commandText = await getCleanRoomCommandText(message, bot)
       if (!commandText) return
-      const attachmentContext = formatRecentAttachments(roomTopic, speaker)
+      const attachmentContext = shouldAttachRecentFiles(commandText)
+        ? formatRecentAttachments(roomTopic, speaker)
+        : ''
       const context = createMessageContext({
         messageId: getMessageId(message),
         chatType: 'room',
@@ -417,7 +420,7 @@ bot.on('message', async (message) => {
 
     replyTarget = talker
     if (!isAllowedPrivateUser(speaker)) {
-      console.log(`Ignore unauthorized private user: ${speaker}`)
+      logInfo(`Ignore unauthorized private user: ${speaker}`)
       return
     }
 
@@ -442,7 +445,9 @@ bot.on('message', async (message) => {
 
     const commandText = getPrivateCommandText(message)
     if (!commandText) return
-    const attachmentContext = formatRecentAttachments(privateTopic, speaker)
+    const attachmentContext = shouldAttachRecentFiles(commandText)
+      ? formatRecentAttachments(privateTopic, speaker)
+      : ''
     const context = createMessageContext({
       messageId: getMessageId(message),
       chatType: 'private',
@@ -459,7 +464,7 @@ bot.on('message', async (message) => {
       commandText: withAttachmentContext(commandText, attachmentContext),
     })
   } catch (error) {
-    console.error(error)
+    logError('Message handling failed:', error)
     if (replyTarget) {
       await replyTarget.say(errorReply({ speaker, error }))
     }
@@ -467,9 +472,13 @@ bot.on('message', async (message) => {
 })
 
 startCallbackServer()
+startRequestTrackerConsoleReporter({
+  enabled: config.requestStatusEnabled,
+  intervalMs: config.requestStatusIntervalMs,
+})
 
 bot.start().catch((error) => {
-  console.error('Bot start failed:', error)
+  logError('Bot start failed:', error)
   process.exit(1)
 })
 

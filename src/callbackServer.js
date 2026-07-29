@@ -6,6 +6,8 @@ import { FileBox } from 'file-box'
 import { config } from './config.js'
 import { isWeakAnswer, unknownReply } from './fallbackReply.js'
 import { ensureFriendlyPlainText } from './plainText.js'
+import { requestTracker } from './requestTracker.js'
+import { logError, logInfo } from './logging.js'
 
 const pending = new Map()
 
@@ -18,6 +20,12 @@ export function registerPendingRequest({ correlationId, target, room, roomTopic,
     commandText,
     chatType,
     createdAt: Date.now(),
+  })
+  requestTracker.register(correlationId, {
+    roomTopic,
+    speaker,
+    commandText,
+    chatType,
   })
 }
 
@@ -189,15 +197,25 @@ function cleanReply(reply, correlationId) {
   return ensureFriendlyPlainText(withoutCorrelationId)
 }
 
-function isHermesProgressReply(reply) {
+export function isHermesProgressReply(reply) {
   const value = String(reply || '').trim()
   return [
     /Retrying in\s+[\d.]+s\s+\(attempt\s+\d+\/\d+\)/i,
     /API call failed\s+\(attempt\s+\d+\/\d+\)/i,
+    /Working\s+[—-]\s+.+\s+[—-]\s+iteration\s+\d+\/\d+/i,
     /Codex\s+gpt-[\w.-]+\s+caps\s+context\s+at\s+\d+K/i,
     /auto-compaction\s+was\s+raised\s+to\s+\d+%/i,
     /Opt\s+back\s+out:\s+hermes\s+config\s+set\s+compression\./i,
   ].some((pattern) => pattern.test(value))
+}
+
+export function shouldForwardHermesProgressReply(reply) {
+  const value = String(reply || '').trim()
+  return /Working\s+[—-]\s+.+\s+[—-]\s+iteration\s+\d+\/\d+/i.test(value)
+}
+
+export function formatHermesProgressNotice(reply) {
+  return String(reply || '').trim()
 }
 
 export function getCallbackUrl() {
@@ -252,6 +270,7 @@ export function startCallbackServer() {
         await pendingRequest.target.say(audioFileBox)
         pending.delete(correlationId)
         cleanupPending()
+        logInfo(requestTracker.formatCompletion(requestTracker.complete(correlationId, 'audio delivered')))
 
         response.writeHead(200, { 'Content-Type': 'application/json' })
         response.end(JSON.stringify({ ok: true, correlationId, type: 'audio' }))
@@ -260,8 +279,13 @@ export function startCallbackServer() {
 
       const cleanedReply = cleanReply(rawReply, correlationId)
       if (isHermesProgressReply(cleanedReply)) {
+        const progress = requestTracker.progress(correlationId, cleanedReply)
+        if (progress) logInfo(requestTracker.formatProgress(progress))
+        if (config.callbackProgressNoticeEnabled && shouldForwardHermesProgressReply(cleanedReply)) {
+          await pendingRequest.target.say(formatHermesProgressNotice(cleanedReply))
+        }
         response.writeHead(200, { 'Content-Type': 'application/json' })
-        response.end(JSON.stringify({ ok: true, correlationId, ignored: 'progress' }))
+        response.end(JSON.stringify({ ok: true, correlationId, progress: true }))
         return
       }
 
@@ -279,18 +303,19 @@ export function startCallbackServer() {
       }
       pending.delete(correlationId)
       cleanupPending()
+      logInfo(requestTracker.formatCompletion(requestTracker.complete(correlationId, 'text delivered')))
 
       response.writeHead(200, { 'Content-Type': 'application/json' })
       response.end(JSON.stringify({ ok: true, correlationId }))
     } catch (error) {
-      console.error('Hermes callback failed:', error)
+      logError('Hermes callback failed:', error)
       response.writeHead(500, { 'Content-Type': 'application/json' })
       response.end(JSON.stringify({ error: error.message }))
     }
   })
 
   server.listen(config.callback.port, config.callback.host, () => {
-    console.log(`Hermes callback server listening on ${config.callback.host}:${config.callback.port}${config.callback.path}`)
+    logInfo(`Hermes callback server listening on ${config.callback.host}:${config.callback.port}${config.callback.path}`)
   })
 
   return server

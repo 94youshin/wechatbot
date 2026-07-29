@@ -38,6 +38,7 @@ export const config = {
   botAlias: process.env.BOT_ALIAS || '杨进(Bot)',
   loginStateRetryLimit: Number(process.env.WECHAT_LOGIN_STATE_RETRY_LIMIT || 3),
   progressNoticeEnabled: bool(process.env.PROGRESS_NOTICE_ENABLED, false),
+  callbackProgressNoticeEnabled: bool(process.env.CALLBACK_PROGRESS_NOTICE_ENABLED, true),
   allowedRoomTopics: splitList(process.env.ALLOWED_ROOM_TOPICS),
   allowedUsers: splitList(process.env.ALLOWED_USERS),
   allowedPrivateUsers: splitList(process.env.ALLOWED_PRIVATE_USERS || defaultPrivateUsers),
@@ -45,6 +46,8 @@ export const config = {
   privateChatEnabled: bool(process.env.PRIVATE_CHAT_ENABLED, true),
   roomMemoryLimit: Number(process.env.ROOM_MEMORY_LIMIT || 200),
   roomContextMaxChars: Number(process.env.ROOM_CONTEXT_MAX_CHARS || 12000),
+  requestStatusEnabled: bool(process.env.REQUEST_STATUS_ENABLED, true),
+  requestStatusIntervalMs: Number(process.env.REQUEST_STATUS_INTERVAL_MS || 30000),
   hermes: {
     apiUrl: process.env.HERMES_API_URL || 'http://127.0.0.1:8000/v1/chat/completions',
     apiKey: process.env.HERMES_API_KEY || '',

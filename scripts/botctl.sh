@@ -9,7 +9,7 @@ PID_FILE="${RUN_DIR}/${APP_NAME}.pid"
 LOG_FILE="${LOG_DIR}/${APP_NAME}.log"
 MEMORY_CARD_FILE="${ROOT_DIR}/${APP_NAME}.memory-card.json"
 LOGIN_RETRY_FILE="${ROOT_DIR}/${APP_NAME}.login-retry-state.json"
-RESTART_ON_LOGIN_STATE_ERROR="${RESTART_ON_LOGIN_STATE_ERROR:-true}"
+RESTART_ON_WECHAT_HEALTH_EXIT="${RESTART_ON_WECHAT_HEALTH_EXIT:-true}"
 
 mkdir -p "${RUN_DIR}" "${LOG_DIR}"
 
@@ -93,11 +93,30 @@ run_service() {
     local exit_code="$?"
     set -e
 
-    if [[ "${exit_code}" != "20" || "${RESTART_ON_LOGIN_STATE_ERROR}" != "true" ]]; then
-      exit "${exit_code}"
-    fi
+    case "${exit_code}" in
+      20)
+        if [[ "${RESTART_ON_WECHAT_HEALTH_EXIT}" != "true" ]]; then
+          exit "${exit_code}"
+        fi
+        echo "[WARN] WeChat login state check failed. Restarting in 5 seconds to reuse existing login state..."
+        ;;
+      21)
+        if [[ "${RESTART_ON_WECHAT_HEALTH_EXIT}" != "true" ]]; then
+          exit "${exit_code}"
+        fi
+        echo "[WARN] WeChat heartbeat is stale. Restarting in 5 seconds..."
+        ;;
+      22)
+        if [[ "${RESTART_ON_WECHAT_HEALTH_EXIT}" != "true" ]]; then
+          exit "${exit_code}"
+        fi
+        echo "[WARN] WeChat logout detected. Restarting in 5 seconds..."
+        ;;
+      *)
+        exit "${exit_code}"
+        ;;
+    esac
 
-    echo "[WARN] WeChat login state check failed. Restarting in 5 seconds to reuse existing login state..."
     sleep 5
   done
 }

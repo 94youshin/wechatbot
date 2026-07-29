@@ -27,6 +27,14 @@ const textExtensions = new Set([
 ])
 
 const imageExtensions = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp'])
+const pathForwardExtensions = new Set([
+  ...textExtensions,
+  '.docx',
+  '.pdf',
+  '.xls',
+  '.xlsx',
+  '.zip',
+])
 
 function sanitizeFileName(value) {
   return String(value || 'image')
@@ -57,6 +65,18 @@ function saveImageAttachment({ name, ext, buffer }) {
     localPath,
     mimeType: getImageMimeType(ext),
   }
+}
+
+function saveFileAttachment({ name, buffer }) {
+  const dir = path.resolve(process.cwd(), 'uploads', 'files')
+  fs.mkdirSync(dir, { recursive: true })
+
+  const safeName = sanitizeFileName(name || 'file')
+  const fileName = `${Date.now()}-${crypto.randomUUID()}-${safeName}`
+  const localPath = path.join(dir, fileName)
+  fs.writeFileSync(localPath, buffer)
+
+  return { localPath }
 }
 
 function cleanText(value) {
@@ -210,15 +230,22 @@ export async function parseWechatFileMessage(message) {
   const name = fileBox.name || 'unknown-file'
   const ext = path.extname(name).toLowerCase()
   const buffer = await fileBox.toBuffer()
+  const savedFile = pathForwardExtensions.has(ext)
+    ? saveFileAttachment({ name, buffer })
+    : null
 
   if (buffer.length > MAX_FILE_BYTES) {
     return {
       name,
       ext,
       size: buffer.length,
+      kind: savedFile ? 'file' : undefined,
+      localPath: savedFile?.localPath,
       supported: false,
       text: '',
-      summary: `文件 ${name} 大小超过 ${Math.round(MAX_FILE_BYTES / 1024 / 1024)}MB，已跳过解析。`,
+      summary: savedFile
+        ? `文件 ${name} 大小超过 ${Math.round(MAX_FILE_BYTES / 1024 / 1024)}MB，已保存到本地但跳过机器人侧解析，可由 Hermes 读取：${savedFile.localPath}`
+        : `文件 ${name} 大小超过 ${Math.round(MAX_FILE_BYTES / 1024 / 1024)}MB，已跳过解析。`,
     }
   }
 
@@ -244,11 +271,13 @@ export async function parseWechatFileMessage(message) {
     text = extractDocxText(buffer)
   } else if (ext === '.pdf') {
     text = extractPdfText(buffer)
+  } else if (ext === '.xlsx' || ext === '.xls') {
+    text = ''
   } else {
     supported = false
   }
 
-  if (supported && !text) {
+  if (supported && !text && !savedFile) {
     return {
       name,
       ext,
@@ -263,9 +292,13 @@ export async function parseWechatFileMessage(message) {
     name,
     ext,
     size: buffer.length,
+    kind: savedFile ? 'file' : undefined,
+    localPath: savedFile?.localPath,
     supported,
     text,
-    summary: supported
+    summary: savedFile
+      ? `文件 ${name} 已保存到本地，可由 Hermes 读取：${savedFile.localPath}${text ? `；机器人侧已提取文本 ${text.length} 字。` : '。'}`
+      : supported
       ? `已解析文件 ${name}，提取文本 ${text.length} 字。`
       : `暂不支持解析 ${ext || '未知'} 格式文件：${name}。`,
   }
