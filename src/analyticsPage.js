@@ -2,8 +2,11 @@ import {
   ANALYTICS_RANGE_DAYS,
   analyticsRangeLabel,
   analyticsRangeParam,
+  analyticsWindowLabel,
   normalizeAnalyticsRange,
+  normalizeAnalyticsWindow,
 } from './analyticsRange.js'
+import { addLocalDays, dateKeyToLocalTimestamp, localDateKey, startOfLocalDay } from './analyticsDate.js'
 import { formatTimestamp } from './logging.js'
 import { formatDuration } from './requestTracker.js'
 
@@ -69,33 +72,41 @@ function progressBar(value, max, className = '') {
   return `<span class="bar ${escapeHtml(className)}"><span style="width:${width}%"></span></span>`
 }
 
-function defaultTrend(generatedAt, days = 7) {
-  const end = new Date(toNumber(generatedAt) || Date.now())
-  const endDay = new Date(end.getFullYear(), end.getMonth(), end.getDate()).getTime()
+function emptyTrendBucket(dateText) {
+  return {
+    date: dateText,
+    label: dateText.slice(5),
+    questionCount: 0,
+    answeredCount: 0,
+    failedCount: 0,
+    activeCount: 0,
+    rooms: [],
+  }
+}
 
-  return Array.from({ length: days }, (_, index) => {
-    const date = new Date(endDay)
-    date.setDate(date.getDate() - (days - 1 - index))
-    const year = date.getFullYear()
-    const month = String(date.getMonth() + 1).padStart(2, '0')
-    const day = String(date.getDate()).padStart(2, '0')
-    const dateText = `${year}-${month}-${day}`
-
-    return {
-      date: dateText,
-      label: dateText.slice(5),
-      questionCount: 0,
-      answeredCount: 0,
-      failedCount: 0,
-      activeCount: 0,
-      rooms: [],
+function defaultTrend(generatedAt, trendWindow) {
+  const startTimestamp = dateKeyToLocalTimestamp(trendWindow.trendStartDate)
+  const endTimestamp = dateKeyToLocalTimestamp(trendWindow.trendEndDate)
+  if (startTimestamp !== null && endTimestamp !== null && startTimestamp <= endTimestamp) {
+    const buckets = []
+    for (let timestamp = startTimestamp; timestamp <= endTimestamp; timestamp = addLocalDays(timestamp, 1)) {
+      buckets.push(emptyTrendBucket(localDateKey(timestamp)))
     }
+
+    return buckets
+  }
+
+  const days = normalizeAnalyticsRange(trendWindow.trendDays)
+  const endDay = startOfLocalDay(toNumber(generatedAt) || Date.now())
+  return Array.from({ length: days }, (_, index) => {
+    const timestamp = addLocalDays(endDay, -(days - 1 - index))
+    return emptyTrendBucket(localDateKey(timestamp))
   })
 }
 
-function trendItems(snapshot, days) {
+function trendItems(snapshot, trendWindow) {
   const items = safeItems(snapshot.dailyQuestionTrend)
-  return items.length ? items : defaultTrend(snapshot.generatedAt, days)
+  return items.length ? items : defaultTrend(snapshot.generatedAt, trendWindow)
 }
 
 function sum(items, selector) {
@@ -106,11 +117,27 @@ function renderEmpty(message) {
   return `<div class="empty">${escapeHtml(message)}</div>`
 }
 
-function renderRangeLinks(selectedDays) {
+function renderRangeLinks(selectedDays, trendMode) {
   return ANALYTICS_RANGE_DAYS.map((days) => {
-    const className = days === selectedDays ? 'chip active' : 'chip'
+    const className = trendMode !== 'custom' && days === selectedDays ? 'chip active' : 'chip'
     return `<a class="${className}" href="?range=${escapeHtml(analyticsRangeParam(days))}">${escapeHtml(analyticsRangeLabel(days))}</a>`
   }).join('')
+}
+
+function renderDateRangeForm(trendWindow) {
+  return `
+    <form class="date-range-form" method="get" aria-label="自定义日期范围">
+      <label class="date-field">
+        <span>开始</span>
+        <input class="date-input" type="date" name="start" value="${escapeHtml(trendWindow.trendStartDate)}" required>
+      </label>
+      <label class="date-field">
+        <span>结束</span>
+        <input class="date-input" type="date" name="end" value="${escapeHtml(trendWindow.trendEndDate)}" required>
+      </label>
+      <button class="date-apply" type="submit">应用</button>
+    </form>
+  `
 }
 
 function renderTrendChart(items) {
@@ -125,6 +152,7 @@ function renderTrendChart(items) {
   const baseline = top + plotHeight
   const maxQuestions = Math.max(1, ...items.map((item) => toNumber(item.questionCount)))
   const divisor = Math.max(1, items.length - 1)
+  const labelStride = Math.max(1, Math.ceil(items.length / 10))
   const points = items.map((item, index) => {
     const x = left + (plotWidth / divisor) * index
     const y = baseline - (toNumber(item.questionCount) / maxQuestions) * plotHeight
@@ -140,9 +168,12 @@ function renderTrendChart(items) {
       <text x="12" y="${(y + 4).toFixed(1)}" class="axis-text">${escapeHtml(value)}</text>
     `
   }).join('')
-  const xLabels = points.map((point) => `
-    <text x="${point.x.toFixed(1)}" y="${height - 14}" text-anchor="middle" class="axis-text">${escapeHtml(point.item.label)}</text>
-  `).join('')
+  const xLabels = points.map((point, index) => {
+    const shouldShow = index === 0 || index === points.length - 1 || index % labelStride === 0
+    return shouldShow
+      ? `<text x="${point.x.toFixed(1)}" y="${height - 14}" text-anchor="middle" class="axis-text">${escapeHtml(point.item.label)}</text>`
+      : ''
+  }).join('')
   const markers = points.map((point) => `
     <circle cx="${point.x.toFixed(1)}" cy="${point.y.toFixed(1)}" r="4.5" class="line-point">
       <title>${escapeHtml(`${point.item.label}：${point.item.questionCount} 个问题`)}</title>
@@ -158,11 +189,11 @@ function renderTrendChart(items) {
   }).join('')
 
   return `
-    <svg class="trend-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="近七天群提问趋势图">
+    <svg class="trend-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="群提问趋势图">
       <defs>
         <linearGradient id="trendFill" x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0%" stop-color="#2563a8" stop-opacity="0.24"></stop>
-          <stop offset="100%" stop-color="#2563a8" stop-opacity="0.02"></stop>
+          <stop offset="0%" stop-color="#1d8cf8" stop-opacity="0.26"></stop>
+          <stop offset="100%" stop-color="#54d66b" stop-opacity="0.04"></stop>
         </linearGradient>
       </defs>
       ${gridLines}
@@ -276,7 +307,7 @@ function renderSummaryTable(label, items) {
 }
 
 function renderDonutChart(items) {
-  const colors = ['#2563a8', '#15805f', '#b7791f', '#6d5bd0', '#0f766e']
+  const colors = ['#1d8cf8', '#54d66b', '#ffb020', '#8b5cf6', '#11c5d9']
   const entries = items
     .map((item, index) => ({
       name: compactName(item.name),
@@ -349,6 +380,7 @@ function renderHeatmap(trend, roomItems) {
   const rooms = roomItems.slice(0, 5).map((item) => compactName(item.name))
   if (!rooms.length) return renderEmpty('暂无群热力数据')
 
+  const trendColumnCount = Math.max(1, trend.length)
   const maxCount = Math.max(
     1,
     ...trend.flatMap((day) => rooms.map((roomName) => roomCountForDay(day, roomName)))
@@ -363,14 +395,14 @@ function renderHeatmap(trend, roomItems) {
       const count = roomCountForDay(day, roomName)
       const alpha = count > 0 ? 0.16 + 0.72 * (count / maxCount) : 0.04
       return `
-        <span class="heat-cell" style="background:rgba(37, 99, 168, ${alpha.toFixed(2)})" title="${escapeHtml(`${day.label} ${roomName}：${count}`)}">
+        <span class="heat-cell" style="background:rgba(84, 214, 107, ${alpha.toFixed(2)})" title="${escapeHtml(`${day.label} ${roomName}：${count}`)}">
           ${count > 0 ? escapeHtml(count) : ''}
         </span>
       `
     }).join('')}
   `).join('')
 
-  return `<div class="heatmap" role="img" aria-label="近七天群提问热力图">${header}${rows}</div>`
+  return `<div class="heatmap" style="grid-template-columns:minmax(124px, 1.2fr) repeat(${trendColumnCount}, minmax(42px, 1fr))" role="img" aria-label="群提问热力图">${header}${rows}</div>`
 }
 
 function countByTrendDate(items, trend, predicate) {
@@ -404,6 +436,7 @@ function renderMonitorChart(trend, slowRequests, recentFailed) {
   const slowCounts = countByTrendDate(slowRequests, trend, () => true)
   const maxCount = Math.max(1, ...failedCounts, ...slowCounts)
   const step = plotWidth / Math.max(1, trend.length - 1)
+  const labelStride = Math.max(1, Math.ceil(trend.length / 8))
   const slowPoints = trend.map((day, index) => {
     const x = left + step * index
     const y = baseline - (slowCounts[index] / maxCount) * plotHeight
@@ -424,9 +457,12 @@ function renderMonitorChart(trend, slowRequests, recentFailed) {
       <title>${escapeHtml(`${point.day.label}：慢请求 ${slowCounts[index]}`)}</title>
     </circle>
   `).join('')
-  const labels = slowPoints.map((point) => `
-    <text x="${point.x.toFixed(1)}" y="${height - 12}" text-anchor="middle" class="axis-text">${escapeHtml(point.day.label)}</text>
-  `).join('')
+  const labels = slowPoints.map((point, index) => {
+    const shouldShow = index === 0 || index === slowPoints.length - 1 || index % labelStride === 0
+    return shouldShow
+      ? `<text x="${point.x.toFixed(1)}" y="${height - 12}" text-anchor="middle" class="axis-text">${escapeHtml(point.day.label)}</text>`
+      : ''
+  }).join('')
 
   return `
     <div class="monitor-chart-wrap">
@@ -580,9 +616,16 @@ function renderRoomModals(roomItems, recentCompleted) {
 
 export function renderAnalyticsPage(snapshot = {}) {
   const generatedAt = formatTime(snapshot.generatedAt)
-  const selectedTrendDays = normalizeAnalyticsRange(snapshot.trendDays)
-  const trendRangeLabel = analyticsRangeLabel(selectedTrendDays)
-  const trend = trendItems(snapshot, selectedTrendDays)
+  const useCustomWindow = snapshot.trendMode === 'custom'
+  const trendWindow = normalizeAnalyticsWindow({
+    range: snapshot.trendDays,
+    start: useCustomWindow ? snapshot.trendStartDate : '',
+    end: useCustomWindow ? snapshot.trendEndDate : '',
+  }, snapshot.generatedAt)
+  const selectedTrendDays = trendWindow.trendDays
+  const trendRangeLabel = analyticsWindowLabel(trendWindow)
+  const compactTrendLabel = trendWindow.trendMode === 'custom' ? '自定义区间' : analyticsRangeLabel(selectedTrendDays)
+  const trend = trendItems(snapshot, trendWindow)
   const roomItems = safeItems(snapshot.roomQuestionSummary)
   const speakerItems = safeItems(snapshot.speakerQuestionSummary)
   const intentItems = safeItems(snapshot.intentSummary)
@@ -602,7 +645,9 @@ export function renderAnalyticsPage(snapshot = {}) {
   const successRate = Number.isFinite(Number(effectiveness.successRate))
     ? Number(effectiveness.successRate)
     : completedCount > 0 ? answeredCount / completedCount : 1
-  const rangeText = trend.length ? `${trend[0].label} - ${trend.at(-1).label}` : trendRangeLabel
+  const rangeText = trendWindow.trendMode === 'custom'
+    ? trendRangeLabel
+    : trend.length ? `${trend[0].label} - ${trend.at(-1).label}` : trendRangeLabel
   const persistenceText = snapshot.persistence?.available ? 'SQLite 持久化' : '内存统计'
   const persistenceTone = snapshot.persistence?.available ? 'good' : 'warn'
   const avgHint = answeredCount > 0
@@ -619,23 +664,23 @@ export function renderAnalyticsPage(snapshot = {}) {
   <style>
     :root {
       color-scheme: light;
-      --page: #eef2f6;
+      --page: #eef5f8;
       --panel: #ffffff;
-      --panel-soft: #f8fafc;
+      --panel-soft: #f7fbfd;
       --ink: #182230;
       --muted: #667085;
-      --line: #d6dee8;
-      --header: #101828;
-      --blue: #2563a8;
-      --green: #15805f;
-      --amber: #b7791f;
-      --red: #b42318;
-      --purple: #6d5bd0;
-      --cyan: #0f766e;
-      --soft-blue: #e8f1fb;
-      --soft-green: #e8f6ef;
-      --soft-amber: #fff4df;
-      --soft-red: #fdecea;
+      --line: #d3e0eb;
+      --header: #0b1220;
+      --blue: #1d8cf8;
+      --green: #54d66b;
+      --amber: #ffb020;
+      --red: #f04438;
+      --purple: #8b5cf6;
+      --cyan: #11c5d9;
+      --soft-blue: #e6f3ff;
+      --soft-green: #e9fbef;
+      --soft-amber: #fff6df;
+      --soft-red: #fff0ee;
       --shadow: 0 1px 2px rgba(16, 24, 40, 0.07);
     }
     * { box-sizing: border-box; }
@@ -646,7 +691,7 @@ export function renderAnalyticsPage(snapshot = {}) {
     }
     body {
       margin: 0;
-      background: #d9e1eb;
+      background: #d6e2ea;
       color: var(--ink);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
       font-size: 14px;
@@ -732,6 +777,10 @@ export function renderAnalyticsPage(snapshot = {}) {
     }
     .toolbar {
       margin-top: 12px;
+      align-items: flex-start;
+    }
+    .range {
+      justify-content: flex-end;
     }
     .badge,
     .chip,
@@ -747,25 +796,25 @@ export function renderAnalyticsPage(snapshot = {}) {
       white-space: nowrap;
     }
     .badge {
-      background: #283548;
+      background: #243041;
       color: #d7dee8;
     }
     .badge.good {
-      background: rgba(21, 128, 95, 0.22);
-      color: #b8f3d8;
+      background: rgba(84, 214, 107, 0.2);
+      color: #c6ffd1;
     }
     .badge.warn {
-      background: rgba(183, 121, 31, 0.25);
-      color: #ffe1a8;
+      background: rgba(255, 176, 32, 0.23);
+      color: #ffe2a3;
     }
     .badge.active {
-      background: rgba(37, 99, 168, 0.25);
-      color: #c8ddff;
+      background: rgba(29, 140, 248, 0.25);
+      color: #c8e7ff;
     }
     .tab-button,
     .chip {
       border: 1px solid rgba(255, 255, 255, 0.16);
-      background: #1f2937;
+      background: #1d2938;
       color: #cbd5e1;
       cursor: pointer;
       text-decoration: none;
@@ -775,6 +824,53 @@ export function renderAnalyticsPage(snapshot = {}) {
       background: #fff;
       color: var(--header);
       border-color: #fff;
+    }
+    .date-range-form {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      min-height: 30px;
+    }
+    .date-field {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: #d7dee8;
+      font-size: 12px;
+      font-weight: 680;
+      white-space: nowrap;
+    }
+    .date-input {
+      width: 132px;
+      height: 30px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 7px;
+      background: #fff;
+      color: var(--ink);
+      font: inherit;
+      font-size: 12px;
+      padding: 0 8px;
+    }
+    .date-input:focus {
+      outline: 2px solid rgba(84, 214, 107, 0.55);
+      outline-offset: 1px;
+    }
+    .date-apply {
+      height: 30px;
+      border: 0;
+      border-radius: 7px;
+      background: var(--green);
+      color: #092614;
+      cursor: pointer;
+      font: inherit;
+      font-size: 12px;
+      font-weight: 780;
+      padding: 0 12px;
+      white-space: nowrap;
+    }
+    .date-apply:hover {
+      filter: brightness(1.04);
     }
     main {
       width: 100%;
@@ -914,7 +1010,7 @@ export function renderAnalyticsPage(snapshot = {}) {
       stroke-width: 2.5;
     }
     .failure-bar {
-      fill: rgba(180, 35, 24, 0.42);
+      fill: rgba(240, 68, 56, 0.44);
     }
     .rank-list,
     .distribution-list,
@@ -925,12 +1021,17 @@ export function renderAnalyticsPage(snapshot = {}) {
       overflow: auto;
       padding-right: 3px;
     }
+    .rank-list {
+      gap: 6px;
+      margin-top: 10px;
+    }
     .rank-row {
       width: 100%;
       border: 1px solid var(--line);
       border-radius: 8px;
       background: var(--panel-soft);
-      padding: 10px;
+      min-height: 40px;
+      padding: 6px 10px;
       display: grid;
       grid-template-columns: 28px minmax(0, 1fr) auto;
       align-items: center;
@@ -947,8 +1048,8 @@ export function renderAnalyticsPage(snapshot = {}) {
       background: #f3f7fb;
     }
     .rank-index {
-      width: 26px;
-      height: 26px;
+      width: 24px;
+      height: 24px;
       border-radius: 7px;
       display: grid;
       place-items: center;
@@ -960,7 +1061,7 @@ export function renderAnalyticsPage(snapshot = {}) {
     .rank-main {
       min-width: 0;
       display: grid;
-      gap: 7px;
+      gap: 5px;
     }
     .rank-name,
     .distribution-name {
@@ -971,7 +1072,7 @@ export function renderAnalyticsPage(snapshot = {}) {
     }
     .rank-value,
     .distribution-row strong {
-      font-size: 18px;
+      font-size: 17px;
       font-weight: 780;
     }
     .bar {
@@ -1168,8 +1269,8 @@ export function renderAnalyticsPage(snapshot = {}) {
       background: #f5f7fa;
     }
     .heat-cell {
-      color: #12335c;
-      border: 1px solid rgba(37, 99, 168, 0.08);
+      color: #0d3d21;
+      border: 1px solid rgba(84, 214, 107, 0.18);
     }
     .monitor-chart-wrap {
       flex: 1;
@@ -1304,9 +1405,11 @@ export function renderAnalyticsPage(snapshot = {}) {
             <button type="button" class="tab-button" data-tab="monitor">弱监控</button>
           </nav>
           <div class="range" aria-label="统计口径">
-            ${renderRangeLinks(selectedTrendDays)}
+            ${renderRangeLinks(selectedTrendDays, trendWindow.trendMode)}
+            ${trendWindow.trendMode === 'custom' ? '<span class="chip active">自定义</span>' : ''}
             <span class="chip">累计指标含历史</span>
             <span class="chip">${escapeHtml(rangeText)}</span>
+            ${renderDateRangeForm(trendWindow)}
           </div>
         </div>
       </div>
@@ -1314,8 +1417,8 @@ export function renderAnalyticsPage(snapshot = {}) {
     <main>
       <section class="tab-panel active overview-grid" data-panel="overview">
         <div class="kpis">
-          ${kpi('历史累计提问', numberText(totalQuestionCount), `${trendRangeLabel}趋势 ${numberText(rangeQuestionCount)}`, 'blue')}
-          ${kpi(`${trendRangeLabel}提问`, numberText(rangeQuestionCount), `覆盖 ${numberText(snapshot.roomCount ?? roomItems.length)} 个群/会话`, 'green')}
+          ${kpi('历史累计提问', numberText(totalQuestionCount), `${compactTrendLabel}趋势 ${numberText(rangeQuestionCount)}`, 'blue')}
+          ${kpi(`${compactTrendLabel}提问`, numberText(rangeQuestionCount), `覆盖 ${numberText(snapshot.roomCount ?? roomItems.length)} 个群/会话`, 'green')}
           ${kpi('历史覆盖群数', numberText(snapshot.roomCount ?? roomItems.length), `群横向对比 ${numberText(roomItems.length)} 条`, 'blue')}
           ${kpi('历史活跃成员', numberText(snapshot.speakerCount ?? speakerItems.length), `成员使用记录 ${numberText(speakerItems.length)} 条`, 'purple')}
           ${kpi('历史成功率', formatPercent(successRate), `完成 ${numberText(completedCount)} / 失败 ${numberText(failedCount)}`, successRate >= 0.9 ? 'green' : 'amber')}
@@ -1323,7 +1426,7 @@ export function renderAnalyticsPage(snapshot = {}) {
         </div>
         <section class="panel trend-panel">
           <div class="panel-head">
-            <h2>${escapeHtml(trendRangeLabel)}群提问趋势</h2>
+            <h2>${escapeHtml(compactTrendLabel)}群提问趋势</h2>
             <div class="panel-note">提问次数、失败波动和日粒度变化</div>
           </div>
           <div class="chart-body">${renderTrendChart(trend)}</div>
@@ -1354,7 +1457,7 @@ export function renderAnalyticsPage(snapshot = {}) {
         </section>
         <section class="panel">
           <div class="panel-head">
-            <h2>近七天群提问热力</h2>
+            <h2>${escapeHtml(compactTrendLabel)}群提问热力</h2>
             <div class="panel-note">按群和日期拆分</div>
           </div>
           ${renderHeatmap(trend, roomItems)}
@@ -1594,6 +1697,41 @@ export function renderAnalyticsPage(snapshot = {}) {
       for (const button of buttons) {
         button.addEventListener('click', () => setTab(button.dataset.tab))
       }
+
+      const dateForm = document.querySelector('.date-range-form')
+      const dateStart = dateForm?.querySelector('input[name="start"]')
+      const dateEnd = dateForm?.querySelector('input[name="end"]')
+      const parseInputDate = (value) => {
+        const date = new Date(value + 'T00:00:00')
+        return Number.isFinite(date.getTime()) ? date : null
+      }
+      const clearDateValidity = () => {
+        if (!dateStart || !dateEnd) return
+        dateStart.setCustomValidity('')
+        dateEnd.setCustomValidity('')
+      }
+
+      dateStart?.addEventListener('change', clearDateValidity)
+      dateEnd?.addEventListener('change', clearDateValidity)
+      dateForm?.addEventListener('submit', (event) => {
+        clearDateValidity()
+        const startDate = parseInputDate(dateStart?.value || '')
+        const endDate = parseInputDate(dateEnd?.value || '')
+        if (!startDate || !endDate) return
+
+        const days = Math.round((endDate.getTime() - startDate.getTime()) / 86400000) + 1
+        if (days < 1) {
+          dateEnd.setCustomValidity('结束日期不能早于开始日期')
+        } else if (days > 30) {
+          dateEnd.setCustomValidity('日期范围最多 30 天')
+        }
+
+        if (!dateForm.checkValidity()) {
+          event.preventDefault()
+          dateEnd.reportValidity()
+        }
+      })
+      clearDateValidity()
 
       try {
         setTab(window.sessionStorage.getItem(storageKey) || 'overview')

@@ -1,27 +1,57 @@
-function padDatePart(value) {
-  return String(value).padStart(2, '0')
+import {
+  addLocalDays,
+  dateKeyToLocalTimestamp,
+  dateSpanDays,
+  localDateKey,
+  startOfLocalDay,
+} from './analyticsDate.js'
+
+export { DAY_MS, dateKeyToLocalTimestamp, localDateKey, startOfLocalDay } from './analyticsDate.js'
+
+const MAX_TREND_DAYS = 30
+
+function safeDayCount(value, fallback = 7) {
+  const number = Number(value)
+  if (!Number.isFinite(number) || number <= 0) return fallback
+  return Math.min(MAX_TREND_DAYS, Math.trunc(number))
 }
 
-export function localDateKey(timestamp) {
-  const date = new Date(Number(timestamp || 0))
-  return `${date.getFullYear()}-${padDatePart(date.getMonth() + 1)}-${padDatePart(date.getDate())}`
+function resolveTrendWindow(generatedAt, days, dateWindow = {}) {
+  const startDate = dateWindow.trendStartDate || dateWindow.startDate
+  const endDate = dateWindow.trendEndDate || dateWindow.endDate
+  const customStart = dateKeyToLocalTimestamp(startDate)
+  const customEnd = dateKeyToLocalTimestamp(endDate)
+  const customDays = dateSpanDays(startDate, endDate)
+
+  if (customStart !== null && customEnd !== null && customDays > 0 && customDays <= MAX_TREND_DAYS) {
+    return {
+      days: customDays,
+      startTimestamp: customStart,
+      endTimestamp: customEnd,
+    }
+  }
+
+  const safeDays = safeDayCount(days)
+  const endTimestamp = startOfLocalDay(generatedAt)
+  return {
+    days: safeDays,
+    startTimestamp: addLocalDays(endTimestamp, -(safeDays - 1)),
+    endTimestamp,
+  }
 }
 
-export function startOfLocalDay(timestamp) {
-  const date = new Date(Number(timestamp || 0))
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
-}
-
-export function buildDailyQuestionTrend(items, generatedAt, days = 7, roomLimit = 5) {
-  const generatedDayStart = startOfLocalDay(generatedAt)
+export function buildDailyQuestionTrend(items, generatedAt, days = 7, roomLimit = 5, dateWindow = {}) {
+  const trendWindow = resolveTrendWindow(generatedAt, days, dateWindow)
   const buckets = []
   const bucketByDate = new Map()
   const roomCountsByDate = new Map()
 
-  for (let offset = days - 1; offset >= 0; offset -= 1) {
-    const date = new Date(generatedDayStart)
-    date.setDate(date.getDate() - offset)
-    const dateKey = localDateKey(date.getTime())
+  for (
+    let timestamp = trendWindow.startTimestamp;
+    timestamp <= trendWindow.endTimestamp;
+    timestamp = addLocalDays(timestamp, 1)
+  ) {
+    const dateKey = localDateKey(timestamp)
     const bucket = {
       date: dateKey,
       label: dateKey.slice(5),

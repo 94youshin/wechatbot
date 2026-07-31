@@ -192,7 +192,7 @@ test('analytics snapshot accepts a manual trend day range', () => {
   let currentTime = Date.UTC(2026, 6, 31, 12, 0, 0)
   const tracker = createRequestTracker({ now: () => currentTime })
 
-  currentTime = Date.UTC(2026, 6, 18, 9, 0, 0)
+  currentTime = Date.UTC(2026, 6, 17, 9, 0, 0)
   tracker.register('range-old', {
     chatType: 'room',
     topic: '研发一群',
@@ -203,13 +203,71 @@ test('analytics snapshot accepts a manual trend day range', () => {
   tracker.complete('range-old', 'done')
 
   currentTime = Date.UTC(2026, 6, 31, 12, 0, 0)
-  const snapshot = tracker.getAnalyticsSnapshot({ trendDays: 14 })
+  const snapshot = tracker.getAnalyticsSnapshot({ trendDays: 15 })
 
-  assert.equal(snapshot.trendDays, 14)
-  assert.equal(snapshot.dailyQuestionTrend.length, 14)
-  assert.equal(snapshot.dailyQuestionTrend[0].date, '2026-07-18')
+  assert.equal(snapshot.trendDays, 15)
+  assert.equal(snapshot.trendMode, 'preset')
+  assert.equal(snapshot.trendStartDate, '2026-07-17')
+  assert.equal(snapshot.trendEndDate, '2026-07-31')
+  assert.equal(snapshot.dailyQuestionTrend.length, 15)
+  assert.equal(snapshot.dailyQuestionTrend[0].date, '2026-07-17')
   assert.equal(snapshot.dailyQuestionTrend[0].questionCount, 1)
-  assert.equal(snapshot.dailyQuestionTrend[13].date, '2026-07-31')
+  assert.equal(snapshot.dailyQuestionTrend[14].date, '2026-07-31')
+})
+
+test('analytics snapshot accepts a custom trend date window', () => {
+  let currentTime = Date.UTC(2026, 7, 1, 4, 0, 0)
+  const tracker = createRequestTracker({ now: () => currentTime })
+
+  currentTime = Date.UTC(2026, 6, 18, 4, 0, 0)
+  tracker.register('custom-outside', {
+    chatType: 'room',
+    topic: '研发一群',
+    speaker: '杨进',
+    commandText: '窗口外的问题',
+  })
+  currentTime = Date.UTC(2026, 6, 18, 4, 1, 0)
+  tracker.complete('custom-outside', 'done')
+
+  currentTime = Date.UTC(2026, 6, 20, 4, 0, 0)
+  tracker.register('custom-start', {
+    chatType: 'room',
+    topic: '研发二群',
+    speaker: '李四',
+    commandText: '窗口第一天的问题',
+  })
+  currentTime = Date.UTC(2026, 6, 20, 4, 2, 0)
+  tracker.complete('custom-start', 'done')
+
+  currentTime = Date.UTC(2026, 7, 1, 3, 0, 0)
+  tracker.register('custom-end', {
+    chatType: 'room',
+    topic: '研发三群',
+    speaker: '王五',
+    commandText: '窗口最后一天的问题',
+  })
+  currentTime = Date.UTC(2026, 7, 1, 3, 1, 0)
+  tracker.fail('custom-end', 'failed')
+
+  currentTime = Date.UTC(2026, 7, 1, 4, 0, 0)
+  const snapshot = tracker.getAnalyticsSnapshot({
+    trendStartDate: '2026-07-20',
+    trendEndDate: '2026-08-01',
+  })
+
+  assert.equal(snapshot.trendMode, 'custom')
+  assert.equal(snapshot.trendDays, 13)
+  assert.equal(snapshot.trendStartDate, '2026-07-20')
+  assert.equal(snapshot.trendEndDate, '2026-08-01')
+  assert.equal(snapshot.dailyQuestionTrend.length, 13)
+  assert.equal(snapshot.dailyQuestionTrend[0].date, '2026-07-20')
+  assert.equal(snapshot.dailyQuestionTrend[0].questionCount, 1)
+  assert.equal(snapshot.dailyQuestionTrend[0].rooms[0].name, '研发二群')
+  assert.equal(snapshot.dailyQuestionTrend[12].date, '2026-08-01')
+  assert.equal(snapshot.dailyQuestionTrend[12].questionCount, 1)
+  assert.equal(snapshot.dailyQuestionTrend[12].failedCount, 1)
+  assert.equal(snapshot.dailyQuestionTrend[12].rooms[0].name, '研发三群')
+  assert.equal(snapshot.dailyQuestionTrend.some((item) => item.date === '2026-07-18'), false)
 })
 
 test('formatDuration is stable for console summaries', () => {

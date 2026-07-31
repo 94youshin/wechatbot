@@ -3,7 +3,7 @@ import http from 'node:http'
 
 import { FileBox } from 'file-box'
 
-import { normalizeAnalyticsRange } from './analyticsRange.js'
+import { analyticsSnapshotOptionsFromQuery } from './analyticsRange.js'
 import { config } from './config.js'
 import { isWeakAnswer, unknownReply } from './fallbackReply.js'
 import { ensureFriendlyPlainText } from './plainText.js'
@@ -252,9 +252,11 @@ function sendHtml(response, status, html) {
 
 export function analyticsSnapshotOptionsFromUrl(requestUrl) {
   const url = new URL(requestUrl, 'http://127.0.0.1')
-  return {
-    trendDays: normalizeAnalyticsRange(url.searchParams.get('range')),
-  }
+  return analyticsSnapshotOptionsFromQuery({
+    range: url.searchParams.get('range'),
+    start: url.searchParams.get('start'),
+    end: url.searchParams.get('end'),
+  })
 }
 
 export function startCallbackServer() {

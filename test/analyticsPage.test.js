@@ -3,6 +3,34 @@ import test from 'node:test'
 
 import { renderAnalyticsPage } from '../src/analyticsPage.js'
 
+const customTrendDates = [
+  '2026-07-20',
+  '2026-07-21',
+  '2026-07-22',
+  '2026-07-23',
+  '2026-07-24',
+  '2026-07-25',
+  '2026-07-26',
+  '2026-07-27',
+  '2026-07-28',
+  '2026-07-29',
+  '2026-07-30',
+  '2026-07-31',
+  '2026-08-01',
+]
+
+function customTrendFixture() {
+  return customTrendDates.map((date, index) => ({
+    date,
+    label: date.slice(5),
+    questionCount: index % 4 === 0 ? 2 : index % 3 === 0 ? 1 : 0,
+    answeredCount: index % 4 === 0 ? 2 : index % 3 === 0 ? 1 : 0,
+    failedCount: index === 11 ? 1 : 0,
+    activeCount: index === 12 ? 1 : 0,
+    rooms: index % 4 === 0 ? [{ name: '研发一群', questionCount: 2 }] : [],
+  }))
+}
+
 test('renders analytics page with answered count and average duration', () => {
   const html = renderAnalyticsPage({
     generatedAt: 1_000,
@@ -12,7 +40,10 @@ test('renders analytics page with answered count and average duration', () => {
     answeredCount: 3,
     failedCount: 0,
     completedCount: 3,
-    trendDays: 14,
+    trendDays: 13,
+    trendMode: 'custom',
+    trendStartDate: '2026-07-20',
+    trendEndDate: '2026-08-01',
     averageDurationMs: 42_000,
     minDurationMs: 10_000,
     maxDurationMs: 90_000,
@@ -132,15 +163,7 @@ test('renders analytics page with answered count and average duration', () => {
         preview: '<script>alert(1)</script>',
       },
     ],
-    dailyQuestionTrend: [
-      { date: '2026-07-25', label: '07-25', questionCount: 1, answeredCount: 1, failedCount: 0, activeCount: 0, rooms: [{ name: '研发一群', questionCount: 1 }] },
-      { date: '2026-07-26', label: '07-26', questionCount: 0, answeredCount: 0, failedCount: 0, activeCount: 0, rooms: [] },
-      { date: '2026-07-27', label: '07-27', questionCount: 1, answeredCount: 1, failedCount: 0, activeCount: 0, rooms: [{ name: '研发一群', questionCount: 1 }] },
-      { date: '2026-07-28', label: '07-28', questionCount: 0, answeredCount: 0, failedCount: 0, activeCount: 0, rooms: [] },
-      { date: '2026-07-29', label: '07-29', questionCount: 2, answeredCount: 2, failedCount: 0, activeCount: 0, rooms: [{ name: '研发一群', questionCount: 2 }] },
-      { date: '2026-07-30', label: '07-30', questionCount: 0, answeredCount: 0, failedCount: 0, activeCount: 0, rooms: [] },
-      { date: '2026-07-31', label: '07-31', questionCount: 1, answeredCount: 0, failedCount: 0, activeCount: 1, rooms: [{ name: '研发二群', questionCount: 1 }] },
-    ],
+    dailyQuestionTrend: customTrendFixture(),
     intentSummary: [
       {
         name: 'engineering',
@@ -173,12 +196,18 @@ test('renders analytics page with answered count and average duration', () => {
   assert.match(html, /data-tab="types"/)
   assert.match(html, /data-tab="monitor"/)
   assert.match(html, /href="\?range=7d"/)
-  assert.match(html, /href="\?range=14d"/)
+  assert.match(html, /href="\?range=15d"/)
   assert.match(html, /href="\?range=30d"/)
-  assert.match(html, /chip active" href="\?range=14d"/)
-  assert.match(html, /近 14 天提问/)
-  assert.match(html, /近 14 天群提问趋势/)
-  assert.match(html, /近七天群提问趋势图/)
+  assert.doesNotMatch(html, /href="\?range=14d"/)
+  assert.match(html, /<form class="date-range-form" method="get"/)
+  assert.match(html, /type="date" name="start" value="2026-07-20"/)
+  assert.match(html, /type="date" name="end" value="2026-08-01"/)
+  assert.match(html, /<button class="date-apply" type="submit">应用<\/button>/)
+  assert.match(html, /chip active">自定义<\/span>/)
+  assert.match(html, /2026-07-20 至 2026-08-01/)
+  assert.match(html, /群提问趋势图/)
+  assert.match(html, /repeat\(13, minmax\(42px, 1fr\)\)/)
+  assert.match(html, /--green: #54d66b/)
   assert.match(html, /问题类型分布/)
   assert.match(html, /data-modal="room-0"/)
   assert.match(html, /历史累计提问/)
@@ -200,4 +229,41 @@ test('renders analytics page with answered count and average duration', () => {
   assert.doesNotMatch(html, /<img src=x onerror=alert\(3\)>/)
   assert.doesNotMatch(html, /<b>engineering<\/b>/)
   assert.doesNotMatch(html, /<svg onload=alert\(5\)>/)
+})
+
+test('renders preset trend dates without switching the range control to custom', () => {
+  const html = renderAnalyticsPage({
+    generatedAt: Date.UTC(2026, 7, 1, 4, 0, 0),
+    uptimeMs: 60_000,
+    activeCount: 0,
+    totalQuestionCount: 0,
+    answeredCount: 0,
+    failedCount: 0,
+    completedCount: 0,
+    trendMode: 'preset',
+    trendDays: 15,
+    trendStartDate: '2026-07-18',
+    trendEndDate: '2026-08-01',
+    roomQuestionSummary: [],
+    speakerQuestionSummary: [],
+    stageSummary: [],
+    recentCompleted: [],
+    recentFailed: [],
+    slowRequests: [],
+    active: [],
+    dailyQuestionTrend: [],
+    intentSummary: [],
+    complexitySummary: [],
+    chatTypeSummary: [],
+  })
+
+  assert.match(html, /chip active" href="\?range=15d"/)
+  assert.doesNotMatch(html, /chip active">自定义<\/span>/)
+  assert.match(html, /type="date" name="start" value="2026-07-18"/)
+  assert.match(html, /type="date" name="end" value="2026-08-01"/)
+  assert.doesNotMatch(html, /dateEnd\.min =/)
+  assert.doesNotMatch(html, /dateEnd\.max =/)
+  assert.doesNotMatch(html, /dateStart\.min =/)
+  assert.doesNotMatch(html, /dateStart\.max =/)
+  assert.match(html, /近 15 天提问/)
 })

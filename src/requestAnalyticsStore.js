@@ -2,7 +2,9 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { buildDailyQuestionTrend, startOfLocalDay } from './analyticsTrend.js'
+import { buildDailyQuestionTrend } from './analyticsTrend.js'
+import { normalizeAnalyticsWindow } from './analyticsRange.js'
+import { addLocalDays, dateKeyToLocalTimestamp } from './analyticsDate.js'
 import { config } from './config.js'
 import { logWarn } from './logging.js'
 
@@ -475,11 +477,18 @@ export function createSqliteRequestAnalyticsStore({
   function getDailyQuestionTrend({
     generatedAt = Date.now(),
     days = 7,
+    startDate = '',
+    endDate = '',
     roomLimit = 5,
   } = {}) {
-    const safeDays = limitNumber(days, 7)
     const safeRoomLimit = limitNumber(roomLimit, 5)
-    const since = startOfLocalDay(generatedAt) - (safeDays - 1) * 24 * 60 * 60 * 1000
+    const trendWindow = normalizeAnalyticsWindow({
+      range: days,
+      start: startDate,
+      end: endDate,
+    }, generatedAt)
+    const since = dateKeyToLocalTimestamp(trendWindow.trendStartDate)
+    const until = addLocalDays(dateKeyToLocalTimestamp(trendWindow.trendEndDate), 1)
     const rows = selectJson(`
       SELECT COALESCE(json_group_array(json_object(
         'topic', COALESCE(topic, ''),
@@ -489,11 +498,12 @@ export function createSqliteRequestAnalyticsStore({
         'completedAt', completed_at
       )), '[]')
       FROM requests
-      WHERE created_at >= ${sqlNumber(since)};
+      WHERE created_at >= ${sqlNumber(since)}
+        AND created_at < ${sqlNumber(until)};
     `, [])
 
     if (!Array.isArray(rows)) return null
-    return buildDailyQuestionTrend(rows, generatedAt, safeDays, safeRoomLimit)
+    return buildDailyQuestionTrend(rows, generatedAt, trendWindow.trendDays, safeRoomLimit, trendWindow)
   }
 
   function isAvailable() {

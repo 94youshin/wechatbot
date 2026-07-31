@@ -1,5 +1,5 @@
 import { buildDailyQuestionTrend } from './analyticsTrend.js'
-import { normalizeAnalyticsRange } from './analyticsRange.js'
+import { normalizeAnalyticsWindow } from './analyticsRange.js'
 import { requestAnalyticsStore } from './requestAnalyticsStore.js'
 import { logInfo } from './logging.js'
 
@@ -369,9 +369,13 @@ export function createRequestTracker({
     return `[Hermes Progress] ${item.id} | ${scope} | ${item.speaker || '-'} | ${formatDuration(item.elapsedMs)} | ${item.progress || item.status}`
   }
 
-  function getAnalyticsSnapshot({ trendDays = 7 } = {}) {
+  function getAnalyticsSnapshot({ trendDays = 7, trendStartDate = '', trendEndDate = '' } = {}) {
     const generatedAt = now()
-    const normalizedTrendDays = normalizeAnalyticsRange(trendDays)
+    const trendWindow = normalizeAnalyticsWindow({
+      range: trendDays,
+      start: trendStartDate,
+      end: trendEndDate,
+    }, generatedAt)
     const lastHourSince = generatedAt - 60 * 60 * 1000
     const lastDaySince = generatedAt - 24 * 60 * 60 * 1000
     const managementStats = store?.getManagementStats?.({
@@ -379,10 +383,15 @@ export function createRequestTracker({
       lastHourSince,
       lastDaySince,
     })
-    const persistedDailyQuestionTrend = store?.getDailyQuestionTrend?.({
+    const trendStoreOptions = {
       generatedAt,
-      days: normalizedTrendDays,
-    })
+      days: trendWindow.trendDays,
+    }
+    if (trendWindow.trendMode === 'custom') {
+      trendStoreOptions.startDate = trendWindow.trendStartDate
+      trendStoreOptions.endDate = trendWindow.trendEndDate
+    }
+    const persistedDailyQuestionTrend = store?.getDailyQuestionTrend?.(trendStoreOptions)
     const persistedCompleted = store?.listCompleted?.(
       analyticsHistoryLimit ? { limit: analyticsHistoryLimit } : undefined
     )
@@ -414,7 +423,10 @@ export function createRequestTracker({
       generatedAt,
       startedAt,
       uptimeMs: generatedAt - startedAt,
-      trendDays: normalizedTrendDays,
+      trendMode: trendWindow.trendMode,
+      trendDays: trendWindow.trendDays,
+      trendStartDate: trendWindow.trendStartDate,
+      trendEndDate: trendWindow.trendEndDate,
       activeCount: requests.size,
       totalQuestionCount: managementStats?.totalQuestionCount ?? questionStats?.totalQuestionCount ?? allKnownQuestionItems.length,
       ...summary,
@@ -423,7 +435,13 @@ export function createRequestTracker({
       roomQuestionSummary: managementStats?.roomQuestionSummary ?? questionGroupSummary(allKnownQuestionItems, 'topic'),
       roomCount: managementStats?.roomCount ?? countDistinct(allKnownQuestionItems, 'topic'),
       speakerCount: managementStats?.speakerCount ?? countDistinct(allKnownQuestionItems, 'speaker'),
-      dailyQuestionTrend: persistedDailyQuestionTrend ?? buildDailyQuestionTrend(allKnownQuestionItems, generatedAt, normalizedTrendDays),
+      dailyQuestionTrend: persistedDailyQuestionTrend ?? buildDailyQuestionTrend(
+        allKnownQuestionItems,
+        generatedAt,
+        trendWindow.trendDays,
+        5,
+        trendWindow
+      ),
       slowRequests: listSlowRequests(completedItems),
       effectiveness: managementStats?.effectiveness ?? buildEffectiveness({
         summary,

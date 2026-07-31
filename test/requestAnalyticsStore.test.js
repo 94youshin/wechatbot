@@ -185,6 +185,26 @@ test('sqlite daily question trend uses all persisted rows beyond history limit',
   currentTime = Date.UTC(2026, 6, 31, 9, 2, 0)
   tracker.fail('trend-new', 'failed')
 
+  currentTime = new Date(2026, 6, 26, 23, 59, 0).getTime()
+  tracker.register('trend-end-late', {
+    chatType: 'room',
+    topic: '研发三群',
+    speaker: '王五',
+    commandText: '结束日深夜的问题',
+  })
+  currentTime = new Date(2026, 6, 26, 23, 59, 30).getTime()
+  tracker.complete('trend-end-late', 'text delivered')
+
+  currentTime = new Date(2026, 6, 27, 0, 0, 0).getTime()
+  tracker.register('trend-next-day', {
+    chatType: 'room',
+    topic: '研发四群',
+    speaker: '赵六',
+    commandText: '次日零点的问题',
+  })
+  currentTime = new Date(2026, 6, 27, 0, 1, 0).getTime()
+  tracker.complete('trend-next-day', 'text delivered')
+
   currentTime = Date.UTC(2026, 6, 31, 12, 0, 0)
   const reloadedTracker = createRequestTracker({
     now: () => currentTime,
@@ -208,11 +228,42 @@ test('sqlite daily question trend uses all persisted rows beyond history limit',
   assert.equal(snapshot.dailyQuestionTrend[6].failedCount, 1)
   assert.equal(snapshot.dailyQuestionTrend[6].rooms[0].name, '研发二群')
 
-  const fourteenDaySnapshot = reloadedTracker.getAnalyticsSnapshot({ trendDays: 14 })
-  assert.equal(fourteenDaySnapshot.trendDays, 14)
-  assert.equal(fourteenDaySnapshot.dailyQuestionTrend.length, 14)
-  assert.equal(fourteenDaySnapshot.dailyQuestionTrend[7].date, '2026-07-25')
-  assert.equal(fourteenDaySnapshot.dailyQuestionTrend[7].questionCount, 1)
-  assert.equal(fourteenDaySnapshot.dailyQuestionTrend[13].date, '2026-07-31')
-  assert.equal(fourteenDaySnapshot.dailyQuestionTrend[13].questionCount, 1)
+  const halfMonthSnapshot = reloadedTracker.getAnalyticsSnapshot({ trendDays: 15 })
+  assert.equal(halfMonthSnapshot.trendDays, 15)
+  assert.equal(halfMonthSnapshot.trendMode, 'preset')
+  assert.equal(halfMonthSnapshot.trendStartDate, '2026-07-17')
+  assert.equal(halfMonthSnapshot.trendEndDate, '2026-07-31')
+  assert.equal(halfMonthSnapshot.dailyQuestionTrend.length, 15)
+  assert.equal(halfMonthSnapshot.dailyQuestionTrend[8].date, '2026-07-25')
+  assert.equal(halfMonthSnapshot.dailyQuestionTrend[8].questionCount, 1)
+  assert.equal(halfMonthSnapshot.dailyQuestionTrend[14].date, '2026-07-31')
+  assert.equal(halfMonthSnapshot.dailyQuestionTrend[14].questionCount, 1)
+
+  const customSnapshot = reloadedTracker.getAnalyticsSnapshot({
+    trendStartDate: '2026-07-20',
+    trendEndDate: '2026-07-26',
+  })
+  assert.equal(customSnapshot.trendMode, 'custom')
+  assert.equal(customSnapshot.trendDays, 7)
+  assert.equal(customSnapshot.trendStartDate, '2026-07-20')
+  assert.equal(customSnapshot.trendEndDate, '2026-07-26')
+  assert.equal(customSnapshot.dailyQuestionTrend.length, 7)
+  assert.equal(customSnapshot.dailyQuestionTrend[0].date, '2026-07-20')
+  assert.equal(customSnapshot.dailyQuestionTrend[5].date, '2026-07-25')
+  assert.equal(customSnapshot.dailyQuestionTrend[5].questionCount, 1)
+  assert.equal(customSnapshot.dailyQuestionTrend[6].date, '2026-07-26')
+  assert.equal(customSnapshot.dailyQuestionTrend[6].questionCount, 1)
+  assert.equal(customSnapshot.dailyQuestionTrend[6].rooms[0].name, '研发三群')
+  assert.equal(customSnapshot.dailyQuestionTrend.some((item) => item.date === '2026-07-31'), false)
+
+  const oneDaySnapshot = reloadedTracker.getAnalyticsSnapshot({
+    trendStartDate: '2026-07-26',
+    trendEndDate: '2026-07-26',
+  })
+  assert.equal(oneDaySnapshot.trendMode, 'custom')
+  assert.equal(oneDaySnapshot.trendDays, 1)
+  assert.equal(oneDaySnapshot.dailyQuestionTrend.length, 1)
+  assert.equal(oneDaySnapshot.dailyQuestionTrend[0].date, '2026-07-26')
+  assert.equal(oneDaySnapshot.dailyQuestionTrend[0].questionCount, 1)
+  assert.equal(oneDaySnapshot.dailyQuestionTrend[0].rooms[0].name, '研发三群')
 })
