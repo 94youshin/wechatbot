@@ -87,6 +87,40 @@ function questionGroupSummary(items, key, fallback = 'unknown') {
     .sort((left, right) => right.questionCount - left.questionCount || left.name.localeCompare(right.name))
 }
 
+function countDistinct(items, key) {
+  return new Set(
+    items
+      .map((item) => String(item[key] || '').trim())
+      .filter(Boolean)
+  ).size
+}
+
+function listSlowRequests(items, limit = 10) {
+  return [...items]
+    .filter((item) => item.completedAt && Number(item.durationMs || 0) > 0)
+    .sort((left, right) => Number(right.durationMs || 0) - Number(left.durationMs || 0))
+    .slice(0, limit)
+}
+
+function buildEffectiveness({ summary, answeredItems, generatedAt, lastHourSince, lastDaySince }) {
+  const complexAnsweredCount = answeredItems.filter((item) => item.complexity === 'complex').length
+
+  return {
+    successRate: summary.completedCount > 0 ? summary.answeredCount / summary.completedCount : 1,
+    answeredCount: summary.answeredCount,
+    failedCount: summary.failedCount,
+    completedCount: summary.completedCount,
+    lastHourAnsweredCount: answeredItems.filter((item) => item.completedAt >= lastHourSince).length,
+    lastDayAnsweredCount: answeredItems.filter((item) => item.completedAt >= lastDaySince).length,
+    complexAnsweredCount,
+    complexShare: summary.answeredCount > 0 ? complexAnsweredCount / summary.answeredCount : 0,
+    averageDurationMs: summary.averageDurationMs,
+    p50DurationMs: summary.p50DurationMs,
+    p90DurationMs: summary.p90DurationMs,
+    generatedAt,
+  }
+}
+
 export function formatDuration(ms) {
   const seconds = Math.max(0, Math.floor(Number(ms || 0) / 1000))
   if (seconds < 60) return `${seconds}s`
@@ -347,7 +381,9 @@ export function createRequestTracker({
     const summary = summarizeItems(completedItems)
     const lastHourSince = generatedAt - 60 * 60 * 1000
     const lastDaySince = generatedAt - 24 * 60 * 60 * 1000
-    const answeredItems = completedItems.filter((item) => item.status !== 'failed')
+    const answeredItems = completedItems.filter((item) => item.completedAt && !['failed', 'cancelled'].includes(item.status))
+    const lastHourAnsweredCount = answeredItems.filter((item) => item.completedAt >= lastHourSince).length
+    const lastDayAnsweredCount = answeredItems.filter((item) => item.completedAt >= lastDaySince).length
 
     return {
       generatedAt,
@@ -356,8 +392,19 @@ export function createRequestTracker({
       activeCount: requests.size,
       totalQuestionCount: questionStats?.totalQuestionCount ?? allKnownQuestionItems.length,
       ...summary,
-      lastHourAnsweredCount: answeredItems.filter((item) => item.completedAt >= lastHourSince).length,
-      lastDayAnsweredCount: answeredItems.filter((item) => item.completedAt >= lastDaySince).length,
+      lastHourAnsweredCount,
+      lastDayAnsweredCount,
+      roomQuestionSummary: questionGroupSummary(allKnownQuestionItems, 'topic'),
+      roomCount: countDistinct(allKnownQuestionItems, 'topic'),
+      speakerCount: countDistinct(allKnownQuestionItems, 'speaker'),
+      slowRequests: listSlowRequests(completedItems),
+      effectiveness: buildEffectiveness({
+        summary,
+        answeredItems,
+        generatedAt,
+        lastHourSince,
+        lastDaySince,
+      }),
       intentSummary: groupSummary(completedItems, 'intent'),
       complexitySummary: groupSummary(completedItems, 'complexity'),
       chatTypeSummary: groupSummary(completedItems, 'chatType'),
