@@ -188,6 +188,30 @@ test('analytics snapshot includes last seven day question trend', () => {
   assert.equal(snapshot.dailyQuestionTrend[6].rooms[0].name, '研发二群')
 })
 
+test('analytics snapshot accepts a manual trend day range', () => {
+  let currentTime = Date.UTC(2026, 6, 31, 12, 0, 0)
+  const tracker = createRequestTracker({ now: () => currentTime })
+
+  currentTime = Date.UTC(2026, 6, 18, 9, 0, 0)
+  tracker.register('range-old', {
+    chatType: 'room',
+    topic: '研发一群',
+    speaker: '杨进',
+    commandText: '查一下旧问题',
+  })
+  currentTime = Date.UTC(2026, 6, 18, 9, 1, 0)
+  tracker.complete('range-old', 'done')
+
+  currentTime = Date.UTC(2026, 6, 31, 12, 0, 0)
+  const snapshot = tracker.getAnalyticsSnapshot({ trendDays: 14 })
+
+  assert.equal(snapshot.trendDays, 14)
+  assert.equal(snapshot.dailyQuestionTrend.length, 14)
+  assert.equal(snapshot.dailyQuestionTrend[0].date, '2026-07-18')
+  assert.equal(snapshot.dailyQuestionTrend[0].questionCount, 1)
+  assert.equal(snapshot.dailyQuestionTrend[13].date, '2026-07-31')
+})
+
 test('formatDuration is stable for console summaries', () => {
   assert.equal(formatDuration(900), '0s')
   assert.equal(formatDuration(12_400), '12s')

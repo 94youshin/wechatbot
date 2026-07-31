@@ -1,3 +1,9 @@
+import {
+  ANALYTICS_RANGE_DAYS,
+  analyticsRangeLabel,
+  analyticsRangeParam,
+  normalizeAnalyticsRange,
+} from './analyticsRange.js'
 import { formatTimestamp } from './logging.js'
 import { formatDuration } from './requestTracker.js'
 
@@ -63,13 +69,13 @@ function progressBar(value, max, className = '') {
   return `<span class="bar ${escapeHtml(className)}"><span style="width:${width}%"></span></span>`
 }
 
-function defaultTrend(generatedAt) {
+function defaultTrend(generatedAt, days = 7) {
   const end = new Date(toNumber(generatedAt) || Date.now())
   const endDay = new Date(end.getFullYear(), end.getMonth(), end.getDate()).getTime()
 
-  return Array.from({ length: 7 }, (_, index) => {
+  return Array.from({ length: days }, (_, index) => {
     const date = new Date(endDay)
-    date.setDate(date.getDate() - (6 - index))
+    date.setDate(date.getDate() - (days - 1 - index))
     const year = date.getFullYear()
     const month = String(date.getMonth() + 1).padStart(2, '0')
     const day = String(date.getDate()).padStart(2, '0')
@@ -87,9 +93,9 @@ function defaultTrend(generatedAt) {
   })
 }
 
-function trendItems(snapshot) {
+function trendItems(snapshot, days) {
   const items = safeItems(snapshot.dailyQuestionTrend)
-  return items.length ? items : defaultTrend(snapshot.generatedAt)
+  return items.length ? items : defaultTrend(snapshot.generatedAt, days)
 }
 
 function sum(items, selector) {
@@ -98,6 +104,13 @@ function sum(items, selector) {
 
 function renderEmpty(message) {
   return `<div class="empty">${escapeHtml(message)}</div>`
+}
+
+function renderRangeLinks(selectedDays) {
+  return ANALYTICS_RANGE_DAYS.map((days) => {
+    const className = days === selectedDays ? 'chip active' : 'chip'
+    return `<a class="${className}" href="?range=${escapeHtml(analyticsRangeParam(days))}">${escapeHtml(analyticsRangeLabel(days))}</a>`
+  }).join('')
 }
 
 function renderTrendChart(items) {
@@ -567,7 +580,9 @@ function renderRoomModals(roomItems, recentCompleted) {
 
 export function renderAnalyticsPage(snapshot = {}) {
   const generatedAt = formatTime(snapshot.generatedAt)
-  const trend = trendItems(snapshot)
+  const selectedTrendDays = normalizeAnalyticsRange(snapshot.trendDays)
+  const trendRangeLabel = analyticsRangeLabel(selectedTrendDays)
+  const trend = trendItems(snapshot, selectedTrendDays)
   const roomItems = safeItems(snapshot.roomQuestionSummary)
   const speakerItems = safeItems(snapshot.speakerQuestionSummary)
   const intentItems = safeItems(snapshot.intentSummary)
@@ -580,14 +595,14 @@ export function renderAnalyticsPage(snapshot = {}) {
   const activeItems = safeItems(snapshot.active)
   const effectiveness = snapshot.effectiveness || {}
   const totalQuestionCount = toNumber(snapshot.totalQuestionCount ?? snapshot.completedCount)
-  const sevenDayQuestionCount = sum(trend, (item) => toNumber(item.questionCount))
+  const rangeQuestionCount = sum(trend, (item) => toNumber(item.questionCount))
   const completedCount = toNumber(snapshot.completedCount)
   const answeredCount = toNumber(effectiveness.answeredCount ?? snapshot.answeredCount)
   const failedCount = toNumber(effectiveness.failedCount ?? snapshot.failedCount)
   const successRate = Number.isFinite(Number(effectiveness.successRate))
     ? Number(effectiveness.successRate)
     : completedCount > 0 ? answeredCount / completedCount : 1
-  const rangeText = trend.length ? `${trend[0].label} - ${trend.at(-1).label}` : '近七天'
+  const rangeText = trend.length ? `${trend[0].label} - ${trend.at(-1).label}` : trendRangeLabel
   const persistenceText = snapshot.persistence?.available ? 'SQLite 持久化' : '内存统计'
   const persistenceTone = snapshot.persistence?.available ? 'good' : 'warn'
   const avgHint = answeredCount > 0
@@ -753,6 +768,7 @@ export function renderAnalyticsPage(snapshot = {}) {
       background: #1f2937;
       color: #cbd5e1;
       cursor: pointer;
+      text-decoration: none;
     }
     .tab-button.active,
     .chip.active {
@@ -1288,7 +1304,7 @@ export function renderAnalyticsPage(snapshot = {}) {
             <button type="button" class="tab-button" data-tab="monitor">弱监控</button>
           </nav>
           <div class="range" aria-label="统计口径">
-            <span class="chip active">趋势近七天</span>
+            ${renderRangeLinks(selectedTrendDays)}
             <span class="chip">累计指标含历史</span>
             <span class="chip">${escapeHtml(rangeText)}</span>
           </div>
@@ -1298,8 +1314,8 @@ export function renderAnalyticsPage(snapshot = {}) {
     <main>
       <section class="tab-panel active overview-grid" data-panel="overview">
         <div class="kpis">
-          ${kpi('历史累计提问', numberText(totalQuestionCount), `近七天趋势 ${numberText(sevenDayQuestionCount)}`, 'blue')}
-          ${kpi('近七天提问', numberText(sevenDayQuestionCount), `覆盖 ${numberText(snapshot.roomCount ?? roomItems.length)} 个群/会话`, 'green')}
+          ${kpi('历史累计提问', numberText(totalQuestionCount), `${trendRangeLabel}趋势 ${numberText(rangeQuestionCount)}`, 'blue')}
+          ${kpi(`${trendRangeLabel}提问`, numberText(rangeQuestionCount), `覆盖 ${numberText(snapshot.roomCount ?? roomItems.length)} 个群/会话`, 'green')}
           ${kpi('历史覆盖群数', numberText(snapshot.roomCount ?? roomItems.length), `群横向对比 ${numberText(roomItems.length)} 条`, 'blue')}
           ${kpi('历史活跃成员', numberText(snapshot.speakerCount ?? speakerItems.length), `成员使用记录 ${numberText(speakerItems.length)} 条`, 'purple')}
           ${kpi('历史成功率', formatPercent(successRate), `完成 ${numberText(completedCount)} / 失败 ${numberText(failedCount)}`, successRate >= 0.9 ? 'green' : 'amber')}
@@ -1307,7 +1323,7 @@ export function renderAnalyticsPage(snapshot = {}) {
         </div>
         <section class="panel trend-panel">
           <div class="panel-head">
-            <h2>近七天群提问趋势</h2>
+            <h2>${escapeHtml(trendRangeLabel)}群提问趋势</h2>
             <div class="panel-note">提问次数、失败波动和日粒度变化</div>
           </div>
           <div class="chart-body">${renderTrendChart(trend)}</div>

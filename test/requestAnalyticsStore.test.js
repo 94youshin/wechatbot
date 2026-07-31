@@ -207,4 +207,12 @@ test('sqlite daily question trend uses all persisted rows beyond history limit',
   assert.equal(snapshot.dailyQuestionTrend[6].questionCount, 1)
   assert.equal(snapshot.dailyQuestionTrend[6].failedCount, 1)
   assert.equal(snapshot.dailyQuestionTrend[6].rooms[0].name, '研发二群')
+
+  const fourteenDaySnapshot = reloadedTracker.getAnalyticsSnapshot({ trendDays: 14 })
+  assert.equal(fourteenDaySnapshot.trendDays, 14)
+  assert.equal(fourteenDaySnapshot.dailyQuestionTrend.length, 14)
+  assert.equal(fourteenDaySnapshot.dailyQuestionTrend[7].date, '2026-07-25')
+  assert.equal(fourteenDaySnapshot.dailyQuestionTrend[7].questionCount, 1)
+  assert.equal(fourteenDaySnapshot.dailyQuestionTrend[13].date, '2026-07-31')
+  assert.equal(fourteenDaySnapshot.dailyQuestionTrend[13].questionCount, 1)
 })

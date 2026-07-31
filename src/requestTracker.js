@@ -1,4 +1,5 @@
 import { buildDailyQuestionTrend } from './analyticsTrend.js'
+import { normalizeAnalyticsRange } from './analyticsRange.js'
 import { requestAnalyticsStore } from './requestAnalyticsStore.js'
 import { logInfo } from './logging.js'
 
@@ -368,8 +369,9 @@ export function createRequestTracker({
     return `[Hermes Progress] ${item.id} | ${scope} | ${item.speaker || '-'} | ${formatDuration(item.elapsedMs)} | ${item.progress || item.status}`
   }
 
-  function getAnalyticsSnapshot() {
+  function getAnalyticsSnapshot({ trendDays = 7 } = {}) {
     const generatedAt = now()
+    const normalizedTrendDays = normalizeAnalyticsRange(trendDays)
     const lastHourSince = generatedAt - 60 * 60 * 1000
     const lastDaySince = generatedAt - 24 * 60 * 60 * 1000
     const managementStats = store?.getManagementStats?.({
@@ -377,7 +379,10 @@ export function createRequestTracker({
       lastHourSince,
       lastDaySince,
     })
-    const persistedDailyQuestionTrend = store?.getDailyQuestionTrend?.({ generatedAt })
+    const persistedDailyQuestionTrend = store?.getDailyQuestionTrend?.({
+      generatedAt,
+      days: normalizedTrendDays,
+    })
     const persistedCompleted = store?.listCompleted?.(
       analyticsHistoryLimit ? { limit: analyticsHistoryLimit } : undefined
     )
@@ -409,6 +414,7 @@ export function createRequestTracker({
       generatedAt,
       startedAt,
       uptimeMs: generatedAt - startedAt,
+      trendDays: normalizedTrendDays,
       activeCount: requests.size,
       totalQuestionCount: managementStats?.totalQuestionCount ?? questionStats?.totalQuestionCount ?? allKnownQuestionItems.length,
       ...summary,
@@ -417,7 +423,7 @@ export function createRequestTracker({
       roomQuestionSummary: managementStats?.roomQuestionSummary ?? questionGroupSummary(allKnownQuestionItems, 'topic'),
       roomCount: managementStats?.roomCount ?? countDistinct(allKnownQuestionItems, 'topic'),
       speakerCount: managementStats?.speakerCount ?? countDistinct(allKnownQuestionItems, 'speaker'),
-      dailyQuestionTrend: persistedDailyQuestionTrend ?? buildDailyQuestionTrend(allKnownQuestionItems, generatedAt),
+      dailyQuestionTrend: persistedDailyQuestionTrend ?? buildDailyQuestionTrend(allKnownQuestionItems, generatedAt, normalizedTrendDays),
       slowRequests: listSlowRequests(completedItems),
       effectiveness: managementStats?.effectiveness ?? buildEffectiveness({
         summary,

@@ -3,6 +3,7 @@ import http from 'node:http'
 
 import { FileBox } from 'file-box'
 
+import { normalizeAnalyticsRange } from './analyticsRange.js'
 import { config } from './config.js'
 import { isWeakAnswer, unknownReply } from './fallbackReply.js'
 import { ensureFriendlyPlainText } from './plainText.js'
@@ -249,21 +250,31 @@ function sendHtml(response, status, html) {
   response.end(html)
 }
 
+export function analyticsSnapshotOptionsFromUrl(requestUrl) {
+  const url = new URL(requestUrl, 'http://127.0.0.1')
+  return {
+    trendDays: normalizeAnalyticsRange(url.searchParams.get('range')),
+  }
+}
+
 export function startCallbackServer() {
   if (!config.callback.enabled) return null
 
   const server = http.createServer(async (request, response) => {
     let currentCorrelationId = ''
     try {
-      const pathname = new URL(request.url, 'http://127.0.0.1').pathname
+      const requestUrl = new URL(request.url, 'http://127.0.0.1')
+      const pathname = requestUrl.pathname
 
       if (request.method === 'GET' && pathname === config.callback.analyticsPath) {
-        sendHtml(response, 200, renderAnalyticsPage(requestTracker.getAnalyticsSnapshot()))
+        const snapshotOptions = analyticsSnapshotOptionsFromUrl(request.url)
+        sendHtml(response, 200, renderAnalyticsPage(requestTracker.getAnalyticsSnapshot(snapshotOptions)))
         return
       }
 
       if (request.method === 'GET' && pathname === getJsonAnalyticsPath()) {
-        sendJson(response, 200, requestTracker.getAnalyticsSnapshot())
+        const snapshotOptions = analyticsSnapshotOptionsFromUrl(request.url)
+        sendJson(response, 200, requestTracker.getAnalyticsSnapshot(snapshotOptions))
         return
       }
 

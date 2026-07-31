@@ -12,6 +12,7 @@ test('renders analytics page with answered count and average duration', () => {
     answeredCount: 3,
     failedCount: 0,
     completedCount: 3,
+    trendDays: 14,
     averageDurationMs: 42_000,
     minDurationMs: 10_000,
     maxDurationMs: 90_000,
@@ -171,6 +172,12 @@ test('renders analytics page with answered count and average duration', () => {
   assert.match(html, /data-tab="members"/)
   assert.match(html, /data-tab="types"/)
   assert.match(html, /data-tab="monitor"/)
+  assert.match(html, /href="\?range=7d"/)
+  assert.match(html, /href="\?range=14d"/)
+  assert.match(html, /href="\?range=30d"/)
+  assert.match(html, /chip active" href="\?range=14d"/)
+  assert.match(html, /近 14 天提问/)
+  assert.match(html, /近 14 天群提问趋势/)
   assert.match(html, /近七天群提问趋势图/)
   assert.match(html, /问题类型分布/)
   assert.match(html, /data-modal="room-0"/)

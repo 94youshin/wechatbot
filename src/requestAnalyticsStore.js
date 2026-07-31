@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { buildDailyQuestionTrend } from './analyticsTrend.js'
+import { buildDailyQuestionTrend, startOfLocalDay } from './analyticsTrend.js'
 import { config } from './config.js'
 import { logWarn } from './logging.js'
 
@@ -479,7 +479,7 @@ export function createSqliteRequestAnalyticsStore({
   } = {}) {
     const safeDays = limitNumber(days, 7)
     const safeRoomLimit = limitNumber(roomLimit, 5)
-    const since = Number(generatedAt || Date.now()) - safeDays * 24 * 60 * 60 * 1000
+    const since = startOfLocalDay(generatedAt) - (safeDays - 1) * 24 * 60 * 60 * 1000
     const rows = selectJson(`
       SELECT COALESCE(json_group_array(json_object(
         'topic', COALESCE(topic, ''),
