@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
+import { buildDailyQuestionTrend } from './analyticsTrend.js'
 import { config } from './config.js'
 import { logWarn } from './logging.js'
 
@@ -471,6 +472,30 @@ export function createSqliteRequestAnalyticsStore({
     }
   }
 
+  function getDailyQuestionTrend({
+    generatedAt = Date.now(),
+    days = 7,
+    roomLimit = 5,
+  } = {}) {
+    const safeDays = limitNumber(days, 7)
+    const safeRoomLimit = limitNumber(roomLimit, 5)
+    const since = Number(generatedAt || Date.now()) - safeDays * 24 * 60 * 60 * 1000
+    const rows = selectJson(`
+      SELECT COALESCE(json_group_array(json_object(
+        'topic', COALESCE(topic, ''),
+        'status', status,
+        'createdAt', created_at,
+        'updatedAt', updated_at,
+        'completedAt', completed_at
+      )), '[]')
+      FROM requests
+      WHERE created_at >= ${sqlNumber(since)};
+    `, [])
+
+    if (!Array.isArray(rows)) return null
+    return buildDailyQuestionTrend(rows, generatedAt, safeDays, safeRoomLimit)
+  }
+
   function isAvailable() {
     return ensureInitialized()
   }
@@ -480,6 +505,7 @@ export function createSqliteRequestAnalyticsStore({
     listCompleted,
     getQuestionStats,
     getManagementStats,
+    getDailyQuestionTrend,
     isAvailable,
   }
 }

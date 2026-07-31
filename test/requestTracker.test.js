@@ -150,6 +150,44 @@ test('analytics grouping names trim blank topic and speaker values', () => {
   assert.equal(snapshot.speakerQuestionSummary[0].name, 'unknown')
 })
 
+test('analytics snapshot includes last seven day question trend', () => {
+  let currentTime = Date.UTC(2026, 6, 31, 12, 0, 0)
+  const tracker = createRequestTracker({ now: () => currentTime })
+
+  currentTime = Date.UTC(2026, 6, 25, 10, 0, 0)
+  tracker.register('day-1', {
+    chatType: 'room',
+    topic: '研发一群',
+    speaker: '杨进',
+    commandText: '查接口',
+  })
+  currentTime = Date.UTC(2026, 6, 25, 10, 1, 0)
+  tracker.complete('day-1', 'done')
+
+  currentTime = Date.UTC(2026, 6, 31, 9, 0, 0)
+  tracker.register('day-7', {
+    chatType: 'room',
+    topic: '研发二群',
+    speaker: '李四',
+    commandText: '查需求',
+  })
+  currentTime = Date.UTC(2026, 6, 31, 9, 2, 0)
+  tracker.fail('day-7', 'failed')
+
+  currentTime = Date.UTC(2026, 6, 31, 12, 0, 0)
+  const snapshot = tracker.getAnalyticsSnapshot()
+
+  assert.equal(snapshot.dailyQuestionTrend.length, 7)
+  assert.deepEqual(
+    snapshot.dailyQuestionTrend.map((item) => item.date),
+    ['2026-07-25', '2026-07-26', '2026-07-27', '2026-07-28', '2026-07-29', '2026-07-30', '2026-07-31']
+  )
+  assert.equal(snapshot.dailyQuestionTrend[0].questionCount, 1)
+  assert.equal(snapshot.dailyQuestionTrend[6].questionCount, 1)
+  assert.equal(snapshot.dailyQuestionTrend[6].failedCount, 1)
+  assert.equal(snapshot.dailyQuestionTrend[6].rooms[0].name, '研发二群')
+})
+
 test('formatDuration is stable for console summaries', () => {
   assert.equal(formatDuration(900), '0s')
   assert.equal(formatDuration(12_400), '12s')

@@ -147,3 +147,64 @@ test('sqlite management summaries use all persisted rows beyond history limit', 
   assert.equal(snapshot.effectiveness.answeredCount, 2)
   assert.equal(snapshot.effectiveness.lastDayAnsweredCount, 2)
 })
+
+test('sqlite daily question trend uses all persisted rows beyond history limit', { skip: hasSqlite ? false : 'sqlite3 not available' }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wechatbot-analytics-'))
+  const dbPath = path.join(dir, 'analytics.sqlite')
+  let currentTime = Date.UTC(2026, 6, 31, 12, 0, 0)
+  const store = createSqliteRequestAnalyticsStore({
+    dbPath,
+    sqliteCommand: 'sqlite3',
+    historyLimit: 1,
+    logger: () => {},
+  })
+
+  const tracker = createRequestTracker({
+    now: () => currentTime,
+    previewChars: 20,
+    store,
+  })
+
+  currentTime = Date.UTC(2026, 6, 25, 10, 0, 0)
+  tracker.register('trend-old', {
+    chatType: 'room',
+    topic: '研发一群',
+    speaker: '杨进',
+    commandText: '查一下接口错误',
+  })
+  currentTime = Date.UTC(2026, 6, 25, 10, 1, 0)
+  tracker.complete('trend-old', 'text delivered')
+
+  currentTime = Date.UTC(2026, 6, 31, 9, 0, 0)
+  tracker.register('trend-new', {
+    chatType: 'room',
+    topic: '研发二群',
+    speaker: '李四',
+    commandText: '查一下需求状态',
+  })
+  currentTime = Date.UTC(2026, 6, 31, 9, 2, 0)
+  tracker.fail('trend-new', 'failed')
+
+  currentTime = Date.UTC(2026, 6, 31, 12, 0, 0)
+  const reloadedTracker = createRequestTracker({
+    now: () => currentTime,
+    store: createSqliteRequestAnalyticsStore({
+      dbPath,
+      sqliteCommand: 'sqlite3',
+      historyLimit: 1,
+      logger: () => {},
+    }),
+  })
+  const snapshot = reloadedTracker.getAnalyticsSnapshot()
+
+  assert.equal(snapshot.recentCompleted.length, 1)
+  assert.equal(snapshot.dailyQuestionTrend.length, 7)
+  assert.equal(snapshot.dailyQuestionTrend[0].date, '2026-07-25')
+  assert.equal(snapshot.dailyQuestionTrend[0].questionCount, 1)
+  assert.equal(snapshot.dailyQuestionTrend[0].answeredCount, 1)
+  assert.equal(snapshot.dailyQuestionTrend[0].rooms[0].name, '研发一群')
+  assert.equal(snapshot.dailyQuestionTrend[6].date, '2026-07-31')
+  assert.equal(snapshot.dailyQuestionTrend[6].questionCount, 1)
+  assert.equal(snapshot.dailyQuestionTrend[6].failedCount, 1)
+  assert.equal(snapshot.dailyQuestionTrend[6].rooms[0].name, '研发二群')
+})

@@ -1,0 +1,1061 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI 协作看板静态稿</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --page: #eef2f6;
+      --panel: #ffffff;
+      --panel-soft: #f8fafc;
+      --ink: #182230;
+      --muted: #667085;
+      --line: #d6dee8;
+      --header: #101828;
+      --blue: #2563a8;
+      --green: #15805f;
+      --amber: #b7791f;
+      --red: #b42318;
+      --purple: #6d5bd0;
+      --cyan: #0f766e;
+      --soft-blue: #e8f1fb;
+      --soft-green: #e8f6ef;
+      --soft-amber: #fff4df;
+      --soft-red: #fdecea;
+      --shadow: 0 1px 2px rgba(16, 24, 40, 0.07);
+    }
+
+    * { box-sizing: border-box; }
+
+    html,
+    body {
+      height: 100%;
+      overflow: hidden;
+    }
+
+    body {
+      margin: 0;
+      background: #d9e1eb;
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 14px;
+      letter-spacing: 0;
+      display: grid;
+      place-items: center;
+    }
+
+    .app {
+      width: min(100vw, calc(100vh * 16 / 9));
+      height: min(100vh, calc(100vw * 9 / 16));
+      max-width: 1920px;
+      max-height: 1080px;
+      aspect-ratio: 16 / 9;
+      display: grid;
+      grid-template-rows: auto 1fr;
+      overflow: hidden;
+      background: var(--page);
+      box-shadow: 0 18px 50px rgba(15, 23, 42, 0.18);
+    }
+
+    header {
+      background: var(--header);
+      color: #fff;
+      border-bottom: 1px solid #0b1220;
+    }
+
+    .header-inner {
+      width: 100%;
+      margin: 0 auto;
+      padding: 16px 22px 12px;
+    }
+
+    .topline {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 18px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 24px;
+      line-height: 1.2;
+      font-weight: 760;
+    }
+
+    .sub {
+      margin-top: 6px;
+      color: #cbd5e1;
+      line-height: 1.45;
+      font-size: 13px;
+    }
+
+    .header-actions {
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      min-width: 380px;
+    }
+
+    .badge,
+    .chip,
+    .tab-button,
+    .action-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 30px;
+      padding: 0 11px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 680;
+      white-space: nowrap;
+    }
+
+    .badge {
+      background: #283548;
+      color: #d7dee8;
+    }
+
+    .badge.good {
+      background: rgba(21, 128, 95, 0.22);
+      color: #b8f3d8;
+    }
+
+    .badge.warn {
+      background: rgba(183, 121, 31, 0.25);
+      color: #ffe1a8;
+    }
+
+    .toolbar {
+      margin-top: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .tabs,
+    .range {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+
+    .tab-button,
+    .chip {
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: #1f2937;
+      color: #cbd5e1;
+      cursor: pointer;
+    }
+
+    .tab-button.active,
+    .chip.active {
+      background: #fff;
+      color: var(--header);
+      border-color: #fff;
+    }
+
+    main {
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+      margin: 0 auto;
+      padding: 14px 22px 18px;
+      overflow: hidden;
+    }
+
+    .tab-panel {
+      display: none;
+      height: 100%;
+      min-height: 0;
+    }
+
+    .tab-panel.active {
+      display: grid;
+      gap: 12px;
+    }
+
+    .overview-grid {
+      grid-template-columns: 1.25fr 0.75fr;
+      grid-template-rows: auto minmax(0, 1fr);
+    }
+
+    .page-grid {
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    .monitor-grid {
+      grid-template-columns: 1.1fr 0.9fr;
+      grid-template-rows: auto minmax(0, 1fr);
+    }
+
+    .kpis {
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .panel,
+    .kpi,
+    .room-card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      box-shadow: var(--shadow);
+    }
+
+    .panel {
+      min-height: 0;
+      padding: 13px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .kpi {
+      min-height: 92px;
+      padding: 13px;
+      border-top: 3px solid var(--blue);
+    }
+
+    .kpi.green { border-top-color: var(--green); }
+    .kpi.amber { border-top-color: var(--amber); }
+    .kpi.red { border-top-color: var(--red); }
+
+    .kpi-label {
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.35;
+    }
+
+    .kpi-value {
+      margin-top: 9px;
+      font-size: 28px;
+      line-height: 1;
+      font-weight: 780;
+    }
+
+    .kpi-hint {
+      margin-top: 8px;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.35;
+    }
+
+    .panel-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+      flex: 0 0 auto;
+    }
+
+    h2 {
+      margin: 0;
+      font-size: 16px;
+      line-height: 1.3;
+      font-weight: 730;
+    }
+
+    .note {
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.4;
+      text-align: right;
+    }
+
+    .chart-box {
+      min-height: 0;
+      flex: 1 1 auto;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--panel-soft);
+      padding: 8px;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+    }
+
+    .legend {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-top: 9px;
+      color: var(--muted);
+      font-size: 12px;
+      flex: 0 0 auto;
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 999px;
+      display: inline-block;
+    }
+
+    .blue { background: var(--blue); }
+    .green { background: var(--green); }
+    .amber { background: var(--amber); }
+    .purple { background: var(--purple); }
+    .cyan { background: var(--cyan); }
+
+    .rank-list,
+    .type-list,
+    .insight-list {
+      min-height: 0;
+      flex: 1 1 auto;
+      display: grid;
+      gap: 9px;
+      align-content: start;
+    }
+
+    .rank-row,
+    .type-row,
+    .insight,
+    .monitor-card {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--panel-soft);
+      padding: 10px;
+    }
+
+    .rank-row {
+      display: grid;
+      grid-template-columns: minmax(160px, 1fr) 54px minmax(120px, 0.8fr);
+      align-items: center;
+      gap: 10px;
+    }
+
+    .name {
+      font-weight: 720;
+      line-height: 1.35;
+    }
+
+    .meta {
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.4;
+      margin-top: 2px;
+    }
+
+    .bar {
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: #e5ebf2;
+      overflow: hidden;
+    }
+
+    .bar span {
+      height: 100%;
+      display: block;
+      border-radius: inherit;
+      background: var(--blue);
+    }
+
+    .bar.green span { background: var(--green); }
+    .bar.amber span { background: var(--amber); }
+    .bar.red span { background: var(--red); }
+    .bar.purple span { background: var(--purple); }
+
+    .cards {
+      min-height: 0;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .room-card {
+      min-height: 0;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .room-card h3 {
+      margin: 0;
+      font-size: 15px;
+      line-height: 1.35;
+      font-weight: 740;
+    }
+
+    .room-stats {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .stat-label {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .stat-value {
+      margin-top: 3px;
+      font-size: 19px;
+      line-height: 1;
+      font-weight: 780;
+    }
+
+    .action-button {
+      margin-top: auto;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--ink);
+      cursor: pointer;
+    }
+
+    .action-button.primary {
+      background: var(--header);
+      border-color: var(--header);
+      color: #fff;
+    }
+
+    .table-wrap {
+      min-height: 0;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+
+    table {
+      width: 100%;
+      height: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+    }
+
+    th,
+    td {
+      border-top: 1px solid var(--line);
+      padding: 9px 8px;
+      text-align: left;
+      vertical-align: middle;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    th {
+      border-top: 0;
+      color: var(--muted);
+      background: var(--panel-soft);
+      font-size: 12px;
+      font-weight: 680;
+    }
+
+    .type-row {
+      display: grid;
+      grid-template-columns: 84px 1fr 44px;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .heatmap {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 7px;
+      min-height: 0;
+    }
+
+    .heat-cell {
+      min-height: 66px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: var(--soft-blue);
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .heat-cell.low { background: #f7f9fc; }
+    .heat-cell.mid { background: var(--soft-green); }
+    .heat-cell.high { background: var(--soft-blue); }
+    .heat-cell.hot { background: #dceafe; border-color: #b8cdec; }
+
+    .modal {
+      position: fixed;
+      inset: 0;
+      display: none;
+      place-items: center;
+      padding: 24px;
+      background: rgba(15, 23, 42, 0.56);
+      z-index: 10;
+    }
+
+    .modal.open {
+      display: grid;
+    }
+
+    .modal-panel {
+      width: min(1040px, 100%);
+      height: min(680px, calc(100vh - 48px));
+      background: #fff;
+      border-radius: 8px;
+      box-shadow: 0 20px 60px rgba(15, 23, 42, 0.28);
+      display: grid;
+      grid-template-rows: auto 1fr;
+      overflow: hidden;
+    }
+
+    .modal-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 16px;
+      border-bottom: 1px solid var(--line);
+      background: var(--panel-soft);
+    }
+
+    .close-button {
+      width: 34px;
+      height: 34px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: #fff;
+      color: var(--ink);
+      font-size: 20px;
+      line-height: 1;
+      cursor: pointer;
+    }
+
+    .modal-body {
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 1fr 0.85fr;
+      gap: 12px;
+      padding: 14px;
+    }
+
+    .modal-card {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 12px;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    svg {
+      max-width: 100%;
+      height: auto;
+    }
+
+    @media (max-width: 1100px) {
+      .overview-grid,
+      .page-grid,
+      .monitor-grid,
+      .modal-body {
+        grid-template-columns: 1fr;
+      }
+
+      .kpis,
+      .cards,
+      .heatmap {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="header-inner">
+        <div class="topline">
+          <div>
+            <h1>AI 协作使用看板</h1>
+            <div class="sub">趋势默认近 7 天，累计指标保留历史口径，聚焦群使用、成员覆盖和问题类型。</div>
+          </div>
+          <div class="header-actions">
+            <span class="badge good">16:9 静态原型</span>
+            <span class="badge">数据口径: 提问请求</span>
+            <span class="badge warn">弱监控</span>
+          </div>
+        </div>
+        <div class="toolbar">
+          <nav class="tabs" aria-label="看板子页面">
+            <button class="tab-button active" data-tab="overview">总览</button>
+            <button class="tab-button" data-tab="groups">群详情</button>
+            <button class="tab-button" data-tab="members">成员使用</button>
+            <button class="tab-button" data-tab="types">问题类型</button>
+            <button class="tab-button" data-tab="monitor">弱监控</button>
+          </nav>
+          <div class="range">
+            <span class="chip active">趋势近 7 天</span>
+            <span class="chip">累计指标含历史</span>
+            <span class="chip">最近完成样本</span>
+            <span class="chip">2026-07-25 至 2026-07-31</span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section id="overview" class="tab-panel overview-grid active">
+        <div class="kpis">
+          <div class="kpi">
+            <div class="kpi-label">历史累计提问</div>
+            <div class="kpi-value">164</div>
+            <div class="kpi-hint">近 7 天趋势 164</div>
+          </div>
+          <div class="kpi green">
+            <div class="kpi-label">历史覆盖群数</div>
+            <div class="kpi-value">3</div>
+            <div class="kpi-hint">接入群全部有使用</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">历史活跃提问人</div>
+            <div class="kpi-value">18</div>
+            <div class="kpi-hint">覆盖 6 个核心角色</div>
+          </div>
+          <div class="kpi green">
+            <div class="kpi-label">历史解答率</div>
+            <div class="kpi-value">96.3%</div>
+            <div class="kpi-hint">158 / 164 已交付</div>
+          </div>
+          <div class="kpi amber">
+            <div class="kpi-label">历史平均响应</div>
+            <div class="kpi-value">48s</div>
+            <div class="kpi-hint">P90 2m10s</div>
+          </div>
+          <div class="kpi red">
+            <div class="kpi-label">失败 / 慢请求样本</div>
+            <div class="kpi-value">6 / 7</div>
+            <div class="kpi-hint">仅用于弱监控</div>
+          </div>
+        </div>
+
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>群提问趋势</h2>
+              <div class="meta">近 7 天各群提问次数折线图。</div>
+            </div>
+            <div class="note">单位: 次提问</div>
+          </div>
+          <div class="chart-box">
+            <svg width="820" height="280" viewBox="0 0 820 280" role="img" aria-label="近七天群提问趋势图">
+              <rect x="0" y="0" width="820" height="280" fill="#f8fafc"></rect>
+              <g stroke="#d6dee8" stroke-width="1">
+                <line x1="50" y1="30" x2="50" y2="225"></line>
+                <line x1="50" y1="225" x2="782" y2="225"></line>
+                <line x1="50" y1="176" x2="782" y2="176"></line>
+                <line x1="50" y1="127" x2="782" y2="127"></line>
+                <line x1="50" y1="78" x2="782" y2="78"></line>
+                <line x1="50" y1="29" x2="782" y2="29"></line>
+              </g>
+              <g fill="#667085" font-size="11">
+                <text x="18" y="229">0</text>
+                <text x="14" y="180">8</text>
+                <text x="8" y="131">16</text>
+                <text x="8" y="82">24</text>
+                <text x="8" y="33">32</text>
+                <text x="43" y="252">07-25</text>
+                <text x="163" y="252">07-26</text>
+                <text x="283" y="252">07-27</text>
+                <text x="403" y="252">07-28</text>
+                <text x="523" y="252">07-29</text>
+                <text x="643" y="252">07-30</text>
+                <text x="747" y="252">07-31</text>
+              </g>
+              <polyline points="50,176 172,152 294,139 416,170 538,121 660,103 782,91" fill="none" stroke="#2563a8" stroke-width="3"></polyline>
+              <polyline points="50,207 172,201 294,188 416,194 538,176 660,182 782,164" fill="none" stroke="#15805f" stroke-width="3"></polyline>
+              <polyline points="50,219 172,213 294,219 416,207 538,201 660,213 782,188" fill="none" stroke="#b7791f" stroke-width="3"></polyline>
+              <g fill="#2563a8">
+                <circle cx="50" cy="176" r="4"></circle><circle cx="172" cy="152" r="4"></circle><circle cx="294" cy="139" r="4"></circle><circle cx="416" cy="170" r="4"></circle><circle cx="538" cy="121" r="4"></circle><circle cx="660" cy="103" r="4"></circle><circle cx="782" cy="91" r="4"></circle>
+              </g>
+              <g fill="#15805f">
+                <circle cx="50" cy="207" r="4"></circle><circle cx="172" cy="201" r="4"></circle><circle cx="294" cy="188" r="4"></circle><circle cx="416" cy="194" r="4"></circle><circle cx="538" cy="176" r="4"></circle><circle cx="660" cy="182" r="4"></circle><circle cx="782" cy="164" r="4"></circle>
+              </g>
+              <g fill="#b7791f">
+                <circle cx="50" cy="219" r="4"></circle><circle cx="172" cy="213" r="4"></circle><circle cx="294" cy="219" r="4"></circle><circle cx="416" cy="207" r="4"></circle><circle cx="538" cy="201" r="4"></circle><circle cx="660" cy="213" r="4"></circle><circle cx="782" cy="188" r="4"></circle>
+              </g>
+            </svg>
+          </div>
+          <div class="legend">
+            <span class="legend-item"><span class="dot blue"></span>YBT-国垂问题对接</span>
+            <span class="legend-item"><span class="dot green"></span>研发协同群</span>
+            <span class="legend-item"><span class="dot amber"></span>运维支持群</span>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>群提问排行</h2>
+              <div class="meta">点击群查看弹窗下钻。</div>
+            </div>
+          </div>
+          <div class="rank-list">
+            <button class="rank-row action-button" data-modal="group-ybt">
+              <span><span class="name">YBT-国垂问题对接</span><span class="meta">11 人提问 / TAPD 和问题定位</span></span>
+              <span class="name">102</span>
+              <span class="bar"><span style="width:100%"></span></span>
+            </button>
+            <button class="rank-row action-button" data-modal="group-dev">
+              <span><span class="name">研发协同群</span><span class="meta">6 人提问 / 代码和 Review</span></span>
+              <span class="name">43</span>
+              <span class="bar green"><span style="width:42%"></span></span>
+            </button>
+            <button class="rank-row action-button" data-modal="group-ops">
+              <span><span class="name">运维支持群</span><span class="meta">4 人提问 / K8s 和状态查询</span></span>
+              <span class="name">19</span>
+              <span class="bar amber"><span style="width:19%"></span></span>
+            </button>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>问题类型分布</h2>
+              <div class="meta">最近完成样本，横向看 Agent 优化优先级。</div>
+            </div>
+          </div>
+          <div class="chart-box">
+            <svg width="360" height="220" viewBox="0 0 360 220" role="img" aria-label="问题类型环形图">
+              <circle cx="110" cy="110" r="72" fill="none" stroke="#e5ebf2" stroke-width="28"></circle>
+              <circle cx="110" cy="110" r="72" fill="none" stroke="#2563a8" stroke-width="28" stroke-dasharray="142 452" stroke-dashoffset="0"></circle>
+              <circle cx="110" cy="110" r="72" fill="none" stroke="#15805f" stroke-width="28" stroke-dasharray="115 452" stroke-dashoffset="-142"></circle>
+              <circle cx="110" cy="110" r="72" fill="none" stroke="#b7791f" stroke-width="28" stroke-dasharray="63 452" stroke-dashoffset="-257"></circle>
+              <circle cx="110" cy="110" r="72" fill="none" stroke="#6d5bd0" stroke-width="28" stroke-dasharray="44 452" stroke-dashoffset="-320"></circle>
+              <text x="110" y="105" text-anchor="middle" fill="#182230" font-size="24" font-weight="760">164</text>
+              <text x="110" y="126" text-anchor="middle" fill="#667085" font-size="12">总提问</text>
+              <g font-size="12" fill="#344054">
+                <circle cx="230" cy="62" r="5" fill="#2563a8"></circle><text x="242" y="66">TAPD 52</text>
+                <circle cx="230" cy="92" r="5" fill="#15805f"></circle><text x="242" y="96">代码 42</text>
+                <circle cx="230" cy="122" r="5" fill="#b7791f"></circle><text x="242" y="126">总结 23</text>
+                <circle cx="230" cy="152" r="5" fill="#6d5bd0"></circle><text x="242" y="156">文件 16</text>
+              </g>
+            </svg>
+          </div>
+        </section>
+      </section>
+
+      <section id="groups" class="tab-panel page-grid">
+        <section class="panel" style="grid-column:1 / -1;">
+          <div class="panel-head">
+            <div>
+              <h2>群详情</h2>
+              <div class="meta">卡片展示核心数据，点击查看详情弹窗。</div>
+            </div>
+            <div class="note">近 7 天</div>
+          </div>
+          <div class="cards">
+            <article class="room-card">
+              <h3>YBT-国垂问题对接</h3>
+              <div class="meta">连续 7 天有提问，TAPD 场景占比高。</div>
+              <div class="room-stats">
+                <div><div class="stat-label">提问数</div><div class="stat-value">102</div></div>
+                <div><div class="stat-label">提问人</div><div class="stat-value">11</div></div>
+                <div><div class="stat-label">解答率</div><div class="stat-value">96%</div></div>
+                <div><div class="stat-label">平均响应</div><div class="stat-value">52s</div></div>
+              </div>
+              <button class="action-button primary" data-modal="group-ybt">查看群详情</button>
+            </article>
+            <article class="room-card">
+              <h3>研发协同群</h3>
+              <div class="meta">代码和 Review 类提问持续增长。</div>
+              <div class="room-stats">
+                <div><div class="stat-label">提问数</div><div class="stat-value">43</div></div>
+                <div><div class="stat-label">提问人</div><div class="stat-value">6</div></div>
+                <div><div class="stat-label">解答率</div><div class="stat-value">98%</div></div>
+                <div><div class="stat-label">平均响应</div><div class="stat-value">44s</div></div>
+              </div>
+              <button class="action-button primary" data-modal="group-dev">查看群详情</button>
+            </article>
+            <article class="room-card">
+              <h3>运维支持群</h3>
+              <div class="meta">低频使用，适合补充使用引导。</div>
+              <div class="room-stats">
+                <div><div class="stat-label">提问数</div><div class="stat-value">19</div></div>
+                <div><div class="stat-label">提问人</div><div class="stat-value">4</div></div>
+                <div><div class="stat-label">解答率</div><div class="stat-value">95%</div></div>
+                <div><div class="stat-label">平均响应</div><div class="stat-value">39s</div></div>
+              </div>
+              <button class="action-button primary" data-modal="group-ops">查看群详情</button>
+            </article>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>群活跃热力</h2><div class="note">越深代表提问越多</div></div>
+          <div class="heatmap">
+            <div class="heat-cell mid"><span>07-25</span><b>15</b></div>
+            <div class="heat-cell high"><span>07-26</span><b>20</b></div>
+            <div class="heat-cell high"><span>07-27</span><b>24</b></div>
+            <div class="heat-cell mid"><span>07-28</span><b>17</b></div>
+            <div class="heat-cell hot"><span>07-29</span><b>28</b></div>
+            <div class="heat-cell hot"><span>07-30</span><b>30</b></div>
+            <div class="heat-cell hot"><span>07-31</span><b>30</b></div>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>群使用建议</h2><div class="note">管理视角</div></div>
+          <div class="insight-list">
+            <div class="insight"><span class="name">国垂群是主要应用场景</span><div class="meta">建议优先提升 TAPD 查询和问题定位准确率。</div></div>
+            <div class="insight"><span class="name">研发群适合代码 Agent 灰度</span><div class="meta">代码类问题连续增长，适合独立 code profile。</div></div>
+            <div class="insight"><span class="name">运维群需引导使用</span><div class="meta">可给出机器人能力菜单，提高巡检和状态查询使用。</div></div>
+          </div>
+        </section>
+      </section>
+
+      <section id="members" class="tab-panel page-grid">
+        <section class="panel">
+          <div class="panel-head"><h2>成员提问 Top</h2><div class="note">不做绩效评价</div></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>成员</th><th>主要群</th><th>提问</th><th>常问类型</th><th>最近使用</th></tr></thead>
+              <tbody>
+                <tr><td class="name">杨进</td><td>YBT-国垂问题对接</td><td>36</td><td>TAPD / 代码</td><td>今天 18:20</td></tr>
+                <tr><td class="name">李四</td><td>研发协同群</td><td>24</td><td>代码 Review</td><td>今天 16:12</td></tr>
+                <tr><td class="name">王五</td><td>YBT-国垂问题对接</td><td>19</td><td>缺陷定位</td><td>今天 14:33</td></tr>
+                <tr><td class="name">赵六</td><td>运维支持群</td><td>11</td><td>K8s 查询</td><td>昨天 21:05</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>成员覆盖趋势</h2><div class="note">每日活跃提问人数</div></div>
+          <div class="chart-box">
+            <svg width="520" height="250" viewBox="0 0 520 250" aria-label="成员覆盖柱状图">
+              <rect width="520" height="250" fill="#f8fafc"></rect>
+              <g fill="#2563a8">
+                <rect x="48" y="140" width="38" height="70" rx="5"></rect>
+                <rect x="116" y="124" width="38" height="86" rx="5"></rect>
+                <rect x="184" y="108" width="38" height="102" rx="5"></rect>
+                <rect x="252" y="132" width="38" height="78" rx="5"></rect>
+                <rect x="320" y="92" width="38" height="118" rx="5"></rect>
+                <rect x="388" y="84" width="38" height="126" rx="5"></rect>
+                <rect x="456" y="76" width="38" height="134" rx="5"></rect>
+              </g>
+              <g fill="#667085" font-size="11">
+                <text x="45" y="230">07-25</text><text x="113" y="230">07-26</text><text x="181" y="230">07-27</text><text x="249" y="230">07-28</text><text x="317" y="230">07-29</text><text x="385" y="230">07-30</text><text x="453" y="230">07-31</text>
+              </g>
+            </svg>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>新老用户分布</h2><div class="note">近 7 天</div></div>
+          <div class="type-list">
+            <div class="type-row"><span class="name">持续使用</span><span class="bar"><span style="width:72%"></span></span><span>13</span></div>
+            <div class="type-row"><span class="name">首次使用</span><span class="bar green"><span style="width:28%"></span></span><span>5</span></div>
+            <div class="type-row"><span class="name">沉默成员</span><span class="bar amber"><span style="width:41%"></span></span><span>9</span></div>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>成员使用建议</h2><div class="note">推广视角</div></div>
+          <div class="insight-list">
+            <div class="insight"><span class="name">让高频用户沉淀用法</span><div class="meta">把高频 TAPD、代码、总结提问模板整理到群公告。</div></div>
+            <div class="insight"><span class="name">观察首次使用留存</span><div class="meta">首次使用后 3 天内是否继续提问，比单次访问更有参考价值。</div></div>
+          </div>
+        </section>
+      </section>
+
+      <section id="types" class="tab-panel page-grid">
+        <section class="panel">
+          <div class="panel-head"><h2>问题类型趋势</h2><div class="note">多 Agent 优先级</div></div>
+          <div class="chart-box">
+            <svg width="620" height="255" viewBox="0 0 620 255" aria-label="问题类型堆叠柱状图">
+              <rect width="620" height="255" fill="#f8fafc"></rect>
+              <g>
+                <rect x="58" y="152" width="42" height="56" fill="#2563a8"></rect><rect x="58" y="128" width="42" height="24" fill="#15805f"></rect><rect x="58" y="108" width="42" height="20" fill="#b7791f"></rect>
+                <rect x="138" y="136" width="42" height="72" fill="#2563a8"></rect><rect x="138" y="108" width="42" height="28" fill="#15805f"></rect><rect x="138" y="92" width="42" height="16" fill="#b7791f"></rect>
+                <rect x="218" y="124" width="42" height="84" fill="#2563a8"></rect><rect x="218" y="92" width="42" height="32" fill="#15805f"></rect><rect x="218" y="76" width="42" height="16" fill="#b7791f"></rect>
+                <rect x="298" y="148" width="42" height="60" fill="#2563a8"></rect><rect x="298" y="120" width="42" height="28" fill="#15805f"></rect><rect x="298" y="100" width="42" height="20" fill="#b7791f"></rect>
+                <rect x="378" y="112" width="42" height="96" fill="#2563a8"></rect><rect x="378" y="76" width="42" height="36" fill="#15805f"></rect><rect x="378" y="56" width="42" height="20" fill="#b7791f"></rect>
+                <rect x="458" y="100" width="42" height="108" fill="#2563a8"></rect><rect x="458" y="60" width="42" height="40" fill="#15805f"></rect><rect x="458" y="42" width="42" height="18" fill="#b7791f"></rect>
+                <rect x="538" y="92" width="42" height="116" fill="#2563a8"></rect><rect x="538" y="50" width="42" height="42" fill="#15805f"></rect><rect x="538" y="32" width="42" height="18" fill="#b7791f"></rect>
+              </g>
+              <g fill="#667085" font-size="11">
+                <text x="54" y="230">07-25</text><text x="134" y="230">07-26</text><text x="214" y="230">07-27</text><text x="294" y="230">07-28</text><text x="374" y="230">07-29</text><text x="454" y="230">07-30</text><text x="534" y="230">07-31</text>
+              </g>
+            </svg>
+          </div>
+          <div class="legend">
+            <span class="legend-item"><span class="dot blue"></span>TAPD</span>
+            <span class="legend-item"><span class="dot green"></span>代码</span>
+            <span class="legend-item"><span class="dot amber"></span>总结</span>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>类型排行</h2><div class="note">近 7 天</div></div>
+          <div class="type-list">
+            <div class="type-row"><span class="name">TAPD</span><span class="bar"><span style="width:100%"></span></span><span>52</span></div>
+            <div class="type-row"><span class="name">代码</span><span class="bar green"><span style="width:81%"></span></span><span>42</span></div>
+            <div class="type-row"><span class="name">问答</span><span class="bar purple"><span style="width:60%"></span></span><span>31</span></div>
+            <div class="type-row"><span class="name">总结</span><span class="bar amber"><span style="width:44%"></span></span><span>23</span></div>
+            <div class="type-row"><span class="name">文件</span><span class="bar green"><span style="width:31%"></span></span><span>16</span></div>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>Agent 建议</h2><div class="note">下一步优化</div></div>
+          <div class="insight-list">
+            <div class="insight"><span class="name">优先做 TAPD Agent</span><div class="meta">最高频，且需求、缺陷、Wiki 查询边界明确。</div></div>
+            <div class="insight"><span class="name">代码 Agent 紧随其后</span><div class="meta">代码 Review 和提交查询增长明显，应单独路由。</div></div>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>高频场景</h2><div class="note">可沉淀为快捷入口</div></div>
+          <div class="type-list">
+            <div class="type-row"><span class="name">查缺陷状态</span><span class="bar"><span style="width:90%"></span></span><span>18</span></div>
+            <div class="type-row"><span class="name">代码 Review</span><span class="bar green"><span style="width:70%"></span></span><span>14</span></div>
+            <div class="type-row"><span class="name">生成周报</span><span class="bar amber"><span style="width:45%"></span></span><span>9</span></div>
+          </div>
+        </section>
+      </section>
+
+      <section id="monitor" class="tab-panel monitor-grid">
+        <div class="kpis">
+          <div class="kpi amber"><div class="kpi-label">处理中</div><div class="kpi-value">1</div><div class="kpi-hint">最长运行 2m15s</div></div>
+          <div class="kpi red"><div class="kpi-label">失败请求</div><div class="kpi-value">6</div><div class="kpi-hint">近 7 天失败率 3.7%</div></div>
+          <div class="kpi amber"><div class="kpi-label">慢请求样本</div><div class="kpi-value">7</div><div class="kpi-hint">超过 3 分钟</div></div>
+          <div class="kpi green"><div class="kpi-label">回调成功</div><div class="kpi-value">158</div><div class="kpi-hint">最近一次: 18:20</div></div>
+          <div class="kpi"><div class="kpi-label">平均队列</div><div class="kpi-value">4s</div><div class="kpi-hint">Hermes accepted 前</div></div>
+          <div class="kpi"><div class="kpi-label">运行阶段</div><div class="kpi-value">5</div><div class="kpi-hint">received 到 done</div></div>
+        </div>
+        <section class="panel">
+          <div class="panel-head"><h2>失败与慢请求趋势</h2><div class="note">弱监控，不展示完整内容</div></div>
+          <div class="chart-box">
+            <svg width="640" height="260" viewBox="0 0 640 260" aria-label="失败慢请求趋势图">
+              <rect width="640" height="260" fill="#f8fafc"></rect>
+              <g fill="#b7791f">
+                <rect x="60" y="174" width="36" height="36" rx="5"></rect><rect x="140" y="154" width="36" height="56" rx="5"></rect><rect x="220" y="190" width="36" height="20" rx="5"></rect><rect x="300" y="134" width="36" height="76" rx="5"></rect><rect x="380" y="170" width="36" height="40" rx="5"></rect><rect x="460" y="146" width="36" height="64" rx="5"></rect><rect x="540" y="118" width="36" height="92" rx="5"></rect>
+              </g>
+              <polyline points="78,190 158,178 238,198 318,164 398,184 478,172 558,150" fill="none" stroke="#b42318" stroke-width="3"></polyline>
+              <g fill="#667085" font-size="11">
+                <text x="56" y="232">07-25</text><text x="136" y="232">07-26</text><text x="216" y="232">07-27</text><text x="296" y="232">07-28</text><text x="376" y="232">07-29</text><text x="456" y="232">07-30</text><text x="536" y="232">07-31</text>
+              </g>
+            </svg>
+          </div>
+          <div class="legend">
+            <span class="legend-item"><span class="dot amber"></span>慢请求样本</span>
+            <span class="legend-item"><span class="dot" style="background:var(--red)"></span>失败</span>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>短预览样本</h2><div class="note">不展示完整问题</div></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>时间</th><th>群</th><th>类型</th><th>状态</th><th>短预览</th></tr></thead>
+              <tbody>
+                <tr><td>今天 17:42</td><td>研发协同群</td><td>代码</td><td>慢请求</td><td>帮我 review 这个提交...</td></tr>
+                <tr><td>今天 15:10</td><td>YBT-国垂问题对接</td><td>TAPD</td><td>失败</td><td>查一下缺陷状态...</td></tr>
+                <tr><td>昨天 20:33</td><td>运维支持群</td><td>K8s</td><td>慢请求</td><td>看下服务状态...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <div class="modal" id="group-ybt" aria-hidden="true">
+    <div class="modal-panel">
+      <div class="modal-head">
+        <div><h2>YBT-国垂问题对接</h2><div class="meta">历史累计提问 102 次，11 人参与，TAPD 和问题定位为主。</div></div>
+        <button class="close-button" data-close aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-card">
+          <h2>群内趋势</h2>
+          <div class="chart-box" style="margin-top:10px;">
+            <svg width="560" height="260" viewBox="0 0 560 260" aria-label="群内趋势">
+              <rect width="560" height="260" fill="#f8fafc"></rect>
+              <polyline points="42,188 118,160 194,145 270,178 346,124 422,102 500,86" fill="none" stroke="#2563a8" stroke-width="3"></polyline>
+              <g fill="#2563a8"><circle cx="42" cy="188" r="4"></circle><circle cx="118" cy="160" r="4"></circle><circle cx="194" cy="145" r="4"></circle><circle cx="270" cy="178" r="4"></circle><circle cx="346" cy="124" r="4"></circle><circle cx="422" cy="102" r="4"></circle><circle cx="500" cy="86" r="4"></circle></g>
+            </svg>
+          </div>
+        </div>
+        <div class="modal-card">
+          <h2>下钻指标</h2>
+          <div class="type-list" style="margin-top:10px;">
+            <div class="type-row"><span class="name">TAPD</span><span class="bar"><span style="width:100%"></span></span><span>41</span></div>
+            <div class="type-row"><span class="name">问题定位</span><span class="bar green"><span style="width:68%"></span></span><span>28</span></div>
+            <div class="type-row"><span class="name">总结</span><span class="bar amber"><span style="width:32%"></span></span><span>13</span></div>
+          </div>
+          <div class="insight" style="margin-top:12px;"><span class="name">建议</span><div class="meta">优先优化 TAPD 查询、缺陷状态解释和项目背景补充。</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="group-dev" aria-hidden="true">
+    <div class="modal-panel">
+      <div class="modal-head">
+        <div><h2>研发协同群</h2><div class="meta">历史累计提问 43 次，代码和 Review 问题增长明显。</div></div>
+        <button class="close-button" data-close aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-card"><h2>代码类趋势</h2><div class="chart-box" style="margin-top:10px;"><svg width="560" height="260" viewBox="0 0 560 260"><rect width="560" height="260" fill="#f8fafc"></rect><polyline points="42,205 118,198 194,184 270,190 346,172 422,178 500,154" fill="none" stroke="#15805f" stroke-width="3"></polyline></svg></div></div>
+        <div class="modal-card"><h2>下钻指标</h2><div class="type-list" style="margin-top:10px;"><div class="type-row"><span class="name">代码 Review</span><span class="bar green"><span style="width:100%"></span></span><span>18</span></div><div class="type-row"><span class="name">提交查询</span><span class="bar"><span style="width:61%"></span></span><span>11</span></div><div class="type-row"><span class="name">报错定位</span><span class="bar amber"><span style="width:44%"></span></span><span>8</span></div></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="group-ops" aria-hidden="true">
+    <div class="modal-panel">
+      <div class="modal-head">
+        <div><h2>运维支持群</h2><div class="meta">历史累计提问 19 次，低频但响应较快。</div></div>
+        <button class="close-button" data-close aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-card"><h2>运维问题趋势</h2><div class="chart-box" style="margin-top:10px;"><svg width="560" height="260" viewBox="0 0 560 260"><rect width="560" height="260" fill="#f8fafc"></rect><polyline points="42,220 118,214 194,220 270,208 346,202 422,214 500,184" fill="none" stroke="#b7791f" stroke-width="3"></polyline></svg></div></div>
+        <div class="modal-card"><h2>下钻指标</h2><div class="type-list" style="margin-top:10px;"><div class="type-row"><span class="name">K8s 状态</span><span class="bar amber"><span style="width:100%"></span></span><span>9</span></div><div class="type-row"><span class="name">服务巡检</span><span class="bar green"><span style="width:56%"></span></span><span>5</span></div><div class="type-row"><span class="name">告警解释</span><span class="bar"><span style="width:44%"></span></span><span>4</span></div></div></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const tabButtons = document.querySelectorAll('[data-tab]')
+    const panels = document.querySelectorAll('.tab-panel')
+    const modalButtons = document.querySelectorAll('[data-modal]')
+    const closeButtons = document.querySelectorAll('[data-close]')
+    const modals = document.querySelectorAll('.modal')
+
+    function activateTab(name) {
+      tabButtons.forEach((button) => button.classList.toggle('active', button.dataset.tab === name))
+      panels.forEach((panel) => panel.classList.toggle('active', panel.id === name))
+    }
+
+    function openModal(id) {
+      const modal = document.getElementById(id)
+      if (!modal) return
+      modal.classList.add('open')
+      modal.setAttribute('aria-hidden', 'false')
+    }
+
+    function closeModal(modal) {
+      modal.classList.remove('open')
+      modal.setAttribute('aria-hidden', 'true')
+    }
+
+    tabButtons.forEach((button) => button.addEventListener('click', () => activateTab(button.dataset.tab)))
+    modalButtons.forEach((button) => button.addEventListener('click', () => openModal(button.dataset.modal)))
+    closeButtons.forEach((button) => button.addEventListener('click', () => closeModal(button.closest('.modal'))))
+    modals.forEach((modal) => modal.addEventListener('click', (event) => {
+      if (event.target === modal) closeModal(modal)
+    }))
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') modals.forEach(closeModal)
+    })
+  </script>
+</body>
+</html>

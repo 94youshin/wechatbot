@@ -1,3 +1,4 @@
+import { buildDailyQuestionTrend } from './analyticsTrend.js'
 import { requestAnalyticsStore } from './requestAnalyticsStore.js'
 import { logInfo } from './logging.js'
 
@@ -376,6 +377,7 @@ export function createRequestTracker({
       lastHourSince,
       lastDaySince,
     })
+    const persistedDailyQuestionTrend = store?.getDailyQuestionTrend?.({ generatedAt })
     const persistedCompleted = store?.listCompleted?.(
       analyticsHistoryLimit ? { limit: analyticsHistoryLimit } : undefined
     )
@@ -415,6 +417,7 @@ export function createRequestTracker({
       roomQuestionSummary: managementStats?.roomQuestionSummary ?? questionGroupSummary(allKnownQuestionItems, 'topic'),
       roomCount: managementStats?.roomCount ?? countDistinct(allKnownQuestionItems, 'topic'),
       speakerCount: managementStats?.speakerCount ?? countDistinct(allKnownQuestionItems, 'speaker'),
+      dailyQuestionTrend: persistedDailyQuestionTrend ?? buildDailyQuestionTrend(allKnownQuestionItems, generatedAt),
       slowRequests: listSlowRequests(completedItems),
       effectiveness: managementStats?.effectiveness ?? buildEffectiveness({
         summary,
