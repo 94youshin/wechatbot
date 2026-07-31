@@ -2,9 +2,11 @@ import crypto from 'node:crypto'
 
 import { askHermesCli } from './hermesCliClient.js'
 import { config } from './config.js'
+import { buildOrchestration } from './complexityRouter.js'
 
 function buildAgentMessage({ latest, context, metadata, mode, transport = config.hermes.style }) {
   const sourceLabel = metadata?.chatType === 'private' ? '微信私聊' : '微信群'
+  const orchestration = metadata?.orchestration
   const lines = [
     `你是杨进(Bot)，正在处理来自${sourceLabel}的请求。`,
     '请以 agent 方式处理任务：如果已加载相关 skills 或工具，应优先判断是否需要调用工具完成任务，不要只做普通聊天回答。',
@@ -25,6 +27,9 @@ function buildAgentMessage({ latest, context, metadata, mode, transport = config
   if (config.hermes.skills.length > 0) {
     lines.push(`可用 skills 范围：${config.hermes.skills.join(', ')}。`)
   }
+  if (orchestration?.complexity === 'complex') {
+    lines.push('当前请求可能涉及多步骤复杂处理；请先规划，再调用必要工具，并在回答前核对关键事实。')
+  }
   if (metadata?.correlationId) {
     lines.push(`最终回答末尾必须保留单独一行：CALLBACK_CORRELATION_ID: ${metadata.correlationId}`)
   }
@@ -40,7 +45,14 @@ function buildWebhookPayload({ messages, metadata, mode }) {
   const latest = messages.at(-1)
   const contextMessage = messages.find((message) => message.content.startsWith('以下是上下文：'))
   const context = contextMessage?.content.replace(/^以下是上下文：\n?/, '') || ''
-  const agentMessage = buildAgentMessage({ latest, context, metadata, mode })
+  const orchestration = metadata?.orchestration || buildOrchestration(metadata?.complexityRoute, {
+    multiAgentEnabled: config.hermes.multiAgentEnabled,
+  })
+  const enrichedMetadata = {
+    ...metadata,
+    orchestration,
+  }
+  const agentMessage = buildAgentMessage({ latest, context, metadata: enrichedMetadata, mode })
 
   return {
     event: 'wechat.message',
@@ -53,13 +65,14 @@ function buildWebhookPayload({ messages, metadata, mode }) {
     messages,
     mode,
     outputFormat: 'plain_text_with_emoji',
+    orchestration,
     agent: {
       enabled: config.hermes.agentEnabled,
       skills: config.hermes.skills,
       toolUse: 'auto',
       responseMode: 'callback',
     },
-    ...metadata,
+    ...enrichedMetadata,
   }
 }
 
@@ -125,6 +138,13 @@ function signHeaders(headers, body) {
 }
 
 export async function askHermes({ userText, context = '', mode = 'chat', metadata = {} }) {
+  const orchestration = metadata?.orchestration || buildOrchestration(metadata?.complexityRoute, {
+    multiAgentEnabled: config.hermes.multiAgentEnabled,
+  })
+  const enrichedMetadata = {
+    ...metadata,
+    orchestration,
+  }
   const systemPrompt = [
     '你是一个微信工具助手，回答要简洁、准确、可直接发回微信。',
     '输出格式要求：只使用普通文本，不要使用 Markdown，不要使用 #、**、```、表格、引用块或链接语法。',
@@ -145,7 +165,7 @@ export async function askHermes({ userText, context = '', mode = 'chat', metadat
 
   if (config.hermes.style === 'cli') {
     const latest = messages.at(-1)
-    const cliPrompt = buildAgentMessage({ latest, context, metadata, mode, transport: 'cli' })
+    const cliPrompt = buildAgentMessage({ latest, context, metadata: enrichedMetadata, mode, transport: 'cli' })
     return {
       async: false,
       text: await askHermesCli(cliPrompt),
@@ -159,7 +179,7 @@ export async function askHermes({ userText, context = '', mode = 'chat', metadat
   const headers = {
     'Content-Type': 'application/json',
   }
-  const body = JSON.stringify(buildPayload(messages, metadata, mode))
+  const body = JSON.stringify(buildPayload(messages, enrichedMetadata, mode))
   signHeaders(headers, body)
 
   const response = await fetch(config.hermes.apiUrl, {

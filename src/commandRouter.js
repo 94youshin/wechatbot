@@ -3,11 +3,13 @@ import { askHermes } from './hermesClient.js'
 import { isWeakAnswer, unknownReply } from './fallbackReply.js'
 import { formatRoomMessages } from './messageStore.js'
 import { ensureFriendlyPlainText } from './plainText.js'
-import { buildUserPrompt, resolveIntent } from './intentRouter.js'
+import { buildUserPrompt } from './intentRouter.js'
 import { formatAttachmentList } from './attachmentStore.js'
 import { readBotMemory } from './botMemory.js'
 import { buildKnowledgeContext } from './knowledgeContext.js'
 import { handleKnowledgeMemoryCommand } from './knowledgeMemoryCommands.js'
+import { requestTracker } from './requestTracker.js'
+import { resolveTaskRoute } from './taskRouter.js'
 
 function createTestToneBase64({ durationMs = 700, frequency = 660, sampleRate = 8000 } = {}) {
   const samples = Math.floor(sampleRate * durationMs / 1000)
@@ -49,6 +51,7 @@ const HELP_TEXT = [
   '8. @杨进(Bot) 查阅 TAPD Wiki、Bug、需求和项目进展',
   '',
   '也可以发送 txt、md、docx、带文本层的 pdf 等文件，再 @ 我总结或提取重点。',
+  '运行统计：http://100.127.27.117:9444/stats',
 ].join('\n')
 
 function trimReply(text, meta = {}) {
@@ -105,25 +108,61 @@ export async function routeCommand({ text, roomTopic, speaker, metadata = {} }) 
   })
   if (memoryCommandReply) return memoryCommandReply
 
-  const intent = resolveIntent(cleanText)
+  const taskRoute = await resolveTaskRoute({
+    text: cleanText,
+    roomTopic,
+    speaker,
+    chatType: metadata.chatType,
+    attachmentCount: metadata.attachmentCount,
+  })
+  requestTracker.update(metadata.correlationId, {
+    intent: taskRoute.intent.name,
+    complexity: taskRoute.complexity.level,
+    route: taskRoute.complexity.name,
+  })
+  requestTracker.markStage(metadata.correlationId, 'routed', {
+    eventType: 'routed',
+    message: taskRoute.reasonCodes.join(','),
+  })
   const context = [
     readBotMemory(),
     buildKnowledgeContext({ roomTopic, speaker }),
-    formatRoomMessages(roomTopic, intent.contextLimit),
+    formatRoomMessages(roomTopic, taskRoute.intent.contextLimit),
   ]
     .filter(Boolean)
     .join('\n\n')
+  requestTracker.markStage(metadata.correlationId, config.hermes.style === 'webhook' ? 'queued' : 'running', {
+    eventType: config.hermes.style === 'webhook' ? 'queued' : 'running',
+    message: config.hermes.style,
+  })
   const answer = await askHermes({
-    mode: intent.mode,
+    mode: taskRoute.intent.mode,
     context,
     metadata: {
       ...metadata,
-      intent: intent.name,
+      intent: taskRoute.intent.name,
+      complexity: taskRoute.complexity.level,
+      complexityRoute: taskRoute.complexity,
+      riskLevel: taskRoute.riskLevel,
+      contextPolicy: taskRoute.contextPolicy,
+      executionPolicy: taskRoute.executionPolicy,
+      taskRoute: {
+        source: taskRoute.source,
+        intent: taskRoute.intent.name,
+        complexity: taskRoute.complexity.level,
+        route: taskRoute.complexity.name,
+        riskLevel: taskRoute.riskLevel,
+        contextPolicy: taskRoute.contextPolicy,
+        executionPolicy: taskRoute.executionPolicy,
+        reasonCodes: taskRoute.reasonCodes,
+        aiRouter: taskRoute.aiRouter,
+      },
+      orchestration: taskRoute.orchestration,
     },
     userText: buildUserPrompt({
       speaker,
       text: cleanText,
-      intent,
+      intent: taskRoute.intent,
     }),
   })
 

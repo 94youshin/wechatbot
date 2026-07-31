@@ -127,16 +127,28 @@ WECHAT_MESSAGE_STATS_INTERVAL_MS=60000
 WECHAT_MESSAGE_PREVIEW_CHARS=240
 REQUEST_STATUS_ENABLED=true
 REQUEST_STATUS_INTERVAL_MS=30000
+ANALYTICS_PERSISTENCE_ENABLED=true
+ANALYTICS_DB_PATH=./data/wechatbot-analytics.sqlite
+ANALYTICS_SQLITE_TIMEOUT_MS=2000
+ANALYTICS_HISTORY_LIMIT=5000
+AI_TASK_ROUTER_ENABLED=false
+AI_TASK_ROUTER_SHADOW_ENABLED=false
+AI_TASK_ROUTER_API_URL=
+AI_TASK_ROUTER_MODEL=hermes
+AI_TASK_ROUTER_TIMEOUT_MS=8000
+AI_TASK_ROUTER_MIN_COMPLEXITY=complex
 
 HERMES_API_URL=http://192.168.0.209:9443/webhooks/yangj280bot
 HERMES_API_STYLE=webhook
 HERMES_WEBHOOK_SECRET=你的HermesWebhook密钥
 HERMES_AGENT_ENABLED=true
+HERMES_MULTI_AGENT_ENABLED=false
 HERMES_SKILLS=hermes-agent,webhook-integration,humanizer,ocr-and-documents,nano-pdf,powerpoint,architecture-diagram,dameng-database
 
 CALLBACK_PUBLIC_URL=http://192.168.0.209:9444
 CALLBACK_PORT=9444
 CALLBACK_PATH=/hermes/callback
+CALLBACK_ANALYTICS_PATH=/stats
 ```
 
 说明：
@@ -146,10 +158,17 @@ CALLBACK_PATH=/hermes/callback
 - `ALLOWED_PRIVATE_USERS` 用于指定可私聊机器人的微信昵称；默认兼容 `杨进`、`杨进(Bot)`、`杨进（Bot）`，中英文括号会自动归一化。
 - `PROGRESS_NOTICE_ENABLED=true` 后，机器人会在提交 Hermes 前先回复一条“正在处理”的提示；默认关闭，避免群里消息过多。
 - `CALLBACK_PROGRESS_NOTICE_ENABLED=true` 后，Hermes 的 `Working — iteration ...` 长任务进度会同步发回原群聊/私聊；重试、压缩等噪音仍只记日志。
+- `HERMES_MULTI_AGENT_ENABLED=false` 表示默认只做复杂度识别，不启用 Hermes 多智能体编排；后续改为 `true` 后，复杂任务会在 payload 中请求 `multi_agent` 模式。
 - `WECHAT_MESSAGE_DEBUG_ENABLED=true` 后，机器人会记录每条 Wechaty 消息事件的入口、说话人、类型、文本预览和过滤原因；如果只看到 heartbeat 而没有 `[WeChat Message Event]`，说明微信事件没有进入 bot。
 - `WECHAT_MESSAGE_STATS_INTERVAL_MS` 控制定时输出消息统计的间隔；`WECHAT_MESSAGE_PREVIEW_CHARS` 控制消息预览截断长度。
 - `REQUEST_STATUS_ENABLED=true` 后，控制台会显示 Hermes 请求的排队、受理、进度、完成状态；`REQUEST_STATUS_INTERVAL_MS` 控制活跃请求汇总间隔。
+- `ANALYTICS_PERSISTENCE_ENABLED=true` 后，请求统计会写入 SQLite；`ANALYTICS_DB_PATH` 控制数据库路径，`ANALYTICS_SQLITE_TIMEOUT_MS` 控制单次 SQLite 操作超时，`ANALYTICS_HISTORY_LIMIT` 控制分析页最多读取多少条历史完成记录。统计包含历史总提问次数、每个提问人的提问次数、完成耗时和失败情况。
+- `AI_TASK_ROUTER_ENABLED=true` 后，复杂或低置信请求会先调用 AI Router 做结构化分类，并用 AI 分类结果决定 `intent`、`complexity`、`riskLevel`、`contextPolicy` 和 `executionPolicy`。
+- `AI_TASK_ROUTER_SHADOW_ENABLED=true` 后，只记录 AI Router 判断，不覆盖规则路由，适合灰度观察。
+- `AI_TASK_ROUTER_API_URL` 需要是同步 OpenAI-compatible 分类接口；当 Hermes 主链路是 webhook 时不会默认复用 `HERMES_API_URL`，避免把分类请求提交成长任务。
+- `AI_TASK_ROUTER_MIN_COMPLEXITY=complex` 表示默认只对复杂任务、风险任务或长文本调用 AI Router；改成 `simple` 后才会对所有请求尝试 AI 分类。
 - `CALLBACK_PUBLIC_URL` 必须是 Hermes 服务器能够访问到的机器人回调地址。
+- `CALLBACK_ANALYTICS_PATH=/stats` 提供运行分析页面；默认地址是 `CALLBACK_PUBLIC_URL + /stats`，JSON 数据为 `CALLBACK_PUBLIC_URL + /stats.json`。也可以写成 `stats`，程序会自动补 `/`。开启 SQLite 持久化后，历史完成记录和聚合统计会跨重启保留。
 
 ## 本地运行
 
@@ -227,10 +246,17 @@ npm start
   "chatType": "room 或 private",
   "message": "完整 agent 任务包，末尾包含 CALLBACK_CORRELATION_ID",
   "userMessage": "用户原始请求",
+  "orchestration": {
+    "enabled": false,
+    "mode": "single_agent",
+    "route": "engineering",
+    "complexity": "complex",
+    "candidateAgents": ["planner", "context", "worker", "verifier", "synthesizer"]
+  },
   "agent": {
     "enabled": true,
     "skills": ["hermes-agent", "webhook-integration"],
-    "responseMode": "deliver"
+    "responseMode": "callback"
   }
 }
 ```
@@ -299,22 +325,3 @@ CALLBACK_CORRELATION_ID: uuid
 ```
 
 详细说明见 [KNOWLEDGE_MEMORY.md](KNOWLEDGE_MEMORY.md)。
-
-## Windows 维护脚本
-
-Windows 环境可使用 PowerShell 维护脚本：
-
-```powershell
-.\scripts\botctl.ps1 start
-.\scripts\botctl.ps1 status
-.\scripts\botctl.ps1 logs
-.\scripts\botctl.ps1 stop
-```
-
-CMD 中也可以使用：
-
-```bat
-scripts\botctl.bat status
-```
-
-详细说明见 [WINDOWS_BOTCTL.md](WINDOWS_BOTCTL.md)。

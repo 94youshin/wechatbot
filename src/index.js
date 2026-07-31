@@ -4,7 +4,7 @@ import path from 'node:path'
 
 import { config } from './config.js'
 import { errorReply } from './fallbackReply.js'
-import { getCallbackUrl, registerPendingRequest, startCallbackServer } from './callbackServer.js'
+import { clearPendingRequest, getAnalyticsUrl, getCallbackUrl, registerPendingRequest, startCallbackServer } from './callbackServer.js'
 import { rememberRoomMessage } from './messageStore.js'
 import { routeCommand } from './commandRouter.js'
 import { parseWechatFileMessage } from './fileParser.js'
@@ -222,6 +222,7 @@ function logStartupDiagnostics() {
       `skills=${formatListForLog(config.hermes.skills)}`,
       `webhookSecret=${config.hermes.webhookSecret ? `set:${config.hermes.webhookSecret.length}` : 'empty'}`,
       `callback=${config.callback.enabled ? getCallbackUrl() || '(enabled:no-public-url)' : 'disabled'}`,
+      `analytics=${config.callback.enabled ? getAnalyticsUrl() || config.callback.analyticsPath : 'disabled'}`,
     ].join(' | ')
   )
 }
@@ -400,6 +401,13 @@ async function dispatchCommand({ target, context, commandText }) {
       chatType: requestContext.chatType,
     })
     logInfo(`[Hermes Queued] ${correlationId} | ${requestContext.chatType}:${requestContext.topic} | ${requestContext.speaker}`)
+  } else {
+    requestTracker.register(correlationId, {
+      roomTopic: requestContext.topic,
+      speaker: requestContext.speaker,
+      commandText,
+      chatType: requestContext.chatType,
+    })
   }
 
   logInfo(`[${requestContext.chatType}:${requestContext.topic}] ${requestContext.speaker}: ${commandText}`)
@@ -408,35 +416,44 @@ async function dispatchCommand({ target, context, commandText }) {
     await sendProgress(target, '收到，我正在处理，请稍等一下。')
   }
 
-  const reply = await routeCommand({
-    text: commandText,
-    roomTopic: requestContext.topic,
-    speaker: requestContext.speaker,
-    metadata: createHermesMetadata(requestContext, {
-      callbackUrl: getCallbackUrl(),
-    }),
-  })
+  try {
+    const reply = await routeCommand({
+      text: commandText,
+      roomTopic: requestContext.topic,
+      speaker: requestContext.speaker,
+      metadata: createHermesMetadata(requestContext, {
+        callbackUrl: getCallbackUrl(),
+      }),
+    })
 
-  if (reply && typeof reply === 'object' && reply.async) {
-    if (reply.deliveryId) {
-      const accepted = requestTracker.link(correlationId, reply.deliveryId)
-      registerPendingRequest({
-        correlationId: reply.deliveryId,
-        target,
-        roomTopic: requestContext.topic,
-        speaker: requestContext.speaker,
-        commandText,
-        chatType: requestContext.chatType,
-      })
-      if (accepted) {
-        logInfo(`[Hermes Accepted] ${accepted.id} | ${requestContext.chatType}:${requestContext.topic} | ${requestContext.speaker}`)
+    if (reply && typeof reply === 'object' && reply.async) {
+      if (reply.deliveryId) {
+        const accepted = requestTracker.link(correlationId, reply.deliveryId)
+        registerPendingRequest({
+          correlationId: reply.deliveryId,
+          target,
+          roomTopic: requestContext.topic,
+          speaker: requestContext.speaker,
+          commandText,
+          chatType: requestContext.chatType,
+        })
+        if (accepted) {
+          logInfo(`[Hermes Accepted] ${accepted.id} | ${requestContext.chatType}:${requestContext.topic} | ${requestContext.speaker}`)
+        }
       }
+      logInfo(`Hermes accepted async request: ${reply.deliveryId}`)
+      return
     }
-    logInfo(`Hermes accepted async request: ${reply.deliveryId}`)
-    return
-  }
 
-  await dispatchReply(target, reply)
+    requestTracker.markStage(correlationId, 'delivering', { eventType: 'delivering', message: 'direct reply' })
+    await dispatchReply(target, reply)
+    requestTracker.complete(correlationId, 'text delivered')
+    clearPendingRequest(correlationId)
+  } catch (error) {
+    requestTracker.fail(correlationId, error.message || 'failed')
+    clearPendingRequest(correlationId)
+    throw error
+  }
 }
 
 async function handleFileMessage({ message, target, chatType, topic, speaker, shouldDispatch }) {

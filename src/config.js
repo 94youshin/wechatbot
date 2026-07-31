@@ -31,7 +31,15 @@ function bool(value, fallback = false) {
   return ['1', 'true', 'yes', 'y'].includes(String(value).toLowerCase())
 }
 
+function pathValue(value, fallback) {
+  const text = String(value || fallback).trim()
+  if (!text) return fallback
+  return text.startsWith('/') ? text : `/${text}`
+}
+
 const defaultPrivateUsers = '杨进,杨进(Bot),杨进（Bot）'
+const defaultHermesStyle = process.env.HERMES_API_STYLE || 'openai'
+const defaultHermesApiUrl = process.env.HERMES_API_URL || 'http://127.0.0.1:8000/v1/chat/completions'
 
 export const config = {
   botName: process.env.BOT_NAME || 'wechat-hermes-bot',
@@ -51,13 +59,21 @@ export const config = {
   roomContextMaxChars: Number(process.env.ROOM_CONTEXT_MAX_CHARS || 12000),
   requestStatusEnabled: bool(process.env.REQUEST_STATUS_ENABLED, true),
   requestStatusIntervalMs: Number(process.env.REQUEST_STATUS_INTERVAL_MS || 30000),
+  analytics: {
+    persistenceEnabled: bool(process.env.ANALYTICS_PERSISTENCE_ENABLED, true),
+    dbPath: process.env.ANALYTICS_DB_PATH || path.resolve(process.cwd(), 'data', 'wechatbot-analytics.sqlite'),
+    sqliteCommand: process.env.SQLITE3_BIN || 'sqlite3',
+    sqliteTimeoutMs: Number(process.env.ANALYTICS_SQLITE_TIMEOUT_MS || 2000),
+    historyLimit: Number(process.env.ANALYTICS_HISTORY_LIMIT || 5000),
+  },
   hermes: {
-    apiUrl: process.env.HERMES_API_URL || 'http://127.0.0.1:8000/v1/chat/completions',
+    apiUrl: defaultHermesApiUrl,
     apiKey: process.env.HERMES_API_KEY || '',
     model: process.env.HERMES_MODEL || 'hermes',
-    style: process.env.HERMES_API_STYLE || 'openai',
+    style: defaultHermesStyle,
     webhookSecret: process.env.HERMES_WEBHOOK_SECRET || '',
     agentEnabled: bool(process.env.HERMES_AGENT_ENABLED, true),
+    multiAgentEnabled: bool(process.env.HERMES_MULTI_AGENT_ENABLED, false),
     skills: splitList(process.env.HERMES_SKILLS),
     cliCommand: process.env.HERMES_CLI_COMMAND || 'hermes',
     cliCwd: process.env.HERMES_CLI_CWD || process.cwd(),
@@ -66,6 +82,15 @@ export const config = {
     cliNoProxy: process.env.HERMES_CLI_NO_PROXY || 'localhost,127.0.0.1,::1',
     cliInheritProxy: bool(process.env.HERMES_CLI_INHERIT_PROXY, false),
   },
+  aiTaskRouter: {
+    enabled: bool(process.env.AI_TASK_ROUTER_ENABLED, false),
+    shadowEnabled: bool(process.env.AI_TASK_ROUTER_SHADOW_ENABLED, false),
+    apiUrl: process.env.AI_TASK_ROUTER_API_URL || (defaultHermesStyle === 'webhook' ? '' : defaultHermesApiUrl),
+    apiKey: process.env.AI_TASK_ROUTER_API_KEY || process.env.HERMES_API_KEY || '',
+    model: process.env.AI_TASK_ROUTER_MODEL || process.env.HERMES_MODEL || 'hermes',
+    timeoutMs: Number(process.env.AI_TASK_ROUTER_TIMEOUT_MS || 8000),
+    minComplexity: process.env.AI_TASK_ROUTER_MIN_COMPLEXITY || 'complex',
+  },
   maxReplyChars: Number(process.env.MAX_REPLY_CHARS || 1800),
   callback: {
     enabled: bool(process.env.CALLBACK_ENABLED, true),
@@ -73,6 +98,7 @@ export const config = {
     port: Number(process.env.CALLBACK_PORT || 9444),
     publicUrl: process.env.CALLBACK_PUBLIC_URL || '',
     path: process.env.CALLBACK_PATH || '/hermes/callback',
+    analyticsPath: pathValue(process.env.CALLBACK_ANALYTICS_PATH, '/stats'),
     secret: process.env.CALLBACK_SECRET || '',
   },
 }

@@ -6,6 +6,7 @@ import { FileBox } from 'file-box'
 import { config } from './config.js'
 import { isWeakAnswer, unknownReply } from './fallbackReply.js'
 import { ensureFriendlyPlainText } from './plainText.js'
+import { renderAnalyticsPage } from './analyticsPage.js'
 import { requestTracker } from './requestTracker.js'
 import { logError, logInfo } from './logging.js'
 
@@ -27,6 +28,12 @@ export function registerPendingRequest({ correlationId, target, room, roomTopic,
     commandText,
     chatType,
   })
+}
+
+export function clearPendingRequest(correlationId) {
+  if (!correlationId) return
+  pending.delete(correlationId)
+  cleanupPending()
 }
 
 function cleanupPending() {
@@ -223,21 +230,51 @@ export function getCallbackUrl() {
   return `${config.callback.publicUrl.replace(/\/$/, '')}${config.callback.path}`
 }
 
+export function getAnalyticsUrl() {
+  if (!config.callback.publicUrl) return ''
+  return `${config.callback.publicUrl.replace(/\/$/, '')}${config.callback.analyticsPath}`
+}
+
+function getJsonAnalyticsPath() {
+  return `${config.callback.analyticsPath.replace(/\/$/, '')}.json`
+}
+
+function sendJson(response, status, payload) {
+  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })
+  response.end(JSON.stringify(payload))
+}
+
+function sendHtml(response, status, html) {
+  response.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' })
+  response.end(html)
+}
+
 export function startCallbackServer() {
   if (!config.callback.enabled) return null
 
   const server = http.createServer(async (request, response) => {
+    let currentCorrelationId = ''
     try {
-      if (request.method !== 'POST' || request.url.split('?')[0] !== config.callback.path) {
-        response.writeHead(404, { 'Content-Type': 'application/json' })
-        response.end(JSON.stringify({ error: 'not found' }))
+      const pathname = new URL(request.url, 'http://127.0.0.1').pathname
+
+      if (request.method === 'GET' && pathname === config.callback.analyticsPath) {
+        sendHtml(response, 200, renderAnalyticsPage(requestTracker.getAnalyticsSnapshot()))
+        return
+      }
+
+      if (request.method === 'GET' && pathname === getJsonAnalyticsPath()) {
+        sendJson(response, 200, requestTracker.getAnalyticsSnapshot())
+        return
+      }
+
+      if (request.method !== 'POST' || pathname !== config.callback.path) {
+        sendJson(response, 404, { error: 'not found' })
         return
       }
 
       const body = await readBody(request)
       if (!verifySignature(request, body)) {
-        response.writeHead(401, { 'Content-Type': 'application/json' })
-        response.end(JSON.stringify({ error: 'invalid signature' }))
+        sendJson(response, 401, { error: 'invalid signature' })
         return
       }
 
@@ -250,11 +287,11 @@ export function startCallbackServer() {
 
       const rawReply = pickReply(payload) || body
       const correlationId = pickCorrelationId(payload, body, rawReply)
+      currentCorrelationId = correlationId
       const pendingRequest = pending.get(correlationId)
 
       if (!pendingRequest) {
-        response.writeHead(404, { 'Content-Type': 'application/json' })
-        response.end(JSON.stringify({ error: 'unknown correlationId', correlationId }))
+        sendJson(response, 404, { error: 'unknown correlationId', correlationId })
         return
       }
 
@@ -262,18 +299,17 @@ export function startCallbackServer() {
       const audioFileBox = createAudioFileBox(audioReply)
       if (audioFileBox) {
         if (pendingRequest.delivering) {
-          response.writeHead(200, { 'Content-Type': 'application/json' })
-          response.end(JSON.stringify({ ok: true, correlationId, duplicate: true }))
+          sendJson(response, 200, { ok: true, correlationId, duplicate: true })
           return
         }
         pendingRequest.delivering = true
+        requestTracker.markStage(correlationId, 'delivering', { eventType: 'delivering', message: 'audio reply' })
         await pendingRequest.target.say(audioFileBox)
         pending.delete(correlationId)
         cleanupPending()
         logInfo(requestTracker.formatCompletion(requestTracker.complete(correlationId, 'audio delivered')))
 
-        response.writeHead(200, { 'Content-Type': 'application/json' })
-        response.end(JSON.stringify({ ok: true, correlationId, type: 'audio' }))
+        sendJson(response, 200, { ok: true, correlationId, type: 'audio' })
         return
       }
 
@@ -284,8 +320,7 @@ export function startCallbackServer() {
         if (config.callbackProgressNoticeEnabled && shouldForwardHermesProgressReply(cleanedReply)) {
           await pendingRequest.target.say(formatHermesProgressNotice(cleanedReply))
         }
-        response.writeHead(200, { 'Content-Type': 'application/json' })
-        response.end(JSON.stringify({ ok: true, correlationId, progress: true }))
+        sendJson(response, 200, { ok: true, correlationId, progress: true })
         return
       }
 
@@ -293,11 +328,11 @@ export function startCallbackServer() {
         ? unknownReply({ speaker: pendingRequest.speaker, text: pendingRequest.commandText })
         : cleanedReply
       if (pendingRequest.delivering) {
-        response.writeHead(200, { 'Content-Type': 'application/json' })
-        response.end(JSON.stringify({ ok: true, correlationId, duplicate: true }))
+        sendJson(response, 200, { ok: true, correlationId, duplicate: true })
         return
       }
       pendingRequest.delivering = true
+      requestTracker.markStage(correlationId, 'delivering', { eventType: 'delivering', message: 'text reply' })
       if (reply) {
         await pendingRequest.target.say(reply)
       }
@@ -305,12 +340,15 @@ export function startCallbackServer() {
       cleanupPending()
       logInfo(requestTracker.formatCompletion(requestTracker.complete(correlationId, 'text delivered')))
 
-      response.writeHead(200, { 'Content-Type': 'application/json' })
-      response.end(JSON.stringify({ ok: true, correlationId }))
+      sendJson(response, 200, { ok: true, correlationId })
     } catch (error) {
+      if (currentCorrelationId) {
+        requestTracker.fail(currentCorrelationId, error.message || 'callback failed')
+        pending.delete(currentCorrelationId)
+        cleanupPending()
+      }
       logError('Hermes callback failed:', error)
-      response.writeHead(500, { 'Content-Type': 'application/json' })
-      response.end(JSON.stringify({ error: error.message }))
+      sendJson(response, 500, { error: error.message })
     }
   })
 

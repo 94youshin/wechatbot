@@ -1,3 +1,4 @@
+import { requestAnalyticsStore } from './requestAnalyticsStore.js'
 import { logInfo } from './logging.js'
 
 function toText(value) {
@@ -8,6 +9,82 @@ function preview(value, maxChars) {
   const text = toText(value)
   if (text.length <= maxChars) return text
   return `${text.slice(0, Math.max(0, maxChars - 3))}...`
+}
+
+function percentile(values, ratio) {
+  if (values.length === 0) return 0
+  const sorted = [...values].sort((left, right) => left - right)
+  const index = Math.ceil(sorted.length * ratio) - 1
+  return sorted[Math.max(0, Math.min(sorted.length - 1, index))]
+}
+
+function summarizeItems(items) {
+  const answered = items.filter((item) => item.completedAt && !['failed', 'cancelled'].includes(item.status))
+  const failed = items.filter((item) => item.status === 'failed')
+  const durations = answered
+    .map((item) => Number(item.durationMs || 0))
+    .filter((duration) => Number.isFinite(duration))
+  const totalDuration = durations.reduce((total, duration) => total + duration, 0)
+
+  return {
+    answeredCount: answered.length,
+    failedCount: failed.length,
+    completedCount: items.filter((item) => item.completedAt).length,
+    averageDurationMs: durations.length > 0 ? Math.round(totalDuration / durations.length) : 0,
+    minDurationMs: durations.length > 0 ? Math.min(...durations) : 0,
+    maxDurationMs: durations.length > 0 ? Math.max(...durations) : 0,
+    p50DurationMs: percentile(durations, 0.5),
+    p90DurationMs: percentile(durations, 0.9),
+    failureRate: items.length > 0 ? failed.length / items.length : 0,
+  }
+}
+
+function summarizeQuestions(items) {
+  const answered = items.filter((item) => item.completedAt && !['failed', 'cancelled'].includes(item.status))
+  const failed = items.filter((item) => item.status === 'failed')
+  const active = items.filter((item) => !item.completedAt && !['failed', 'cancelled'].includes(item.status))
+  const durations = answered
+    .map((item) => Number(item.durationMs || 0))
+    .filter((duration) => Number.isFinite(duration))
+  const totalDuration = durations.reduce((total, duration) => total + duration, 0)
+
+  return {
+    questionCount: items.length,
+    answeredCount: answered.length,
+    failedCount: failed.length,
+    activeCount: active.length,
+    averageDurationMs: durations.length > 0 ? Math.round(totalDuration / durations.length) : 0,
+  }
+}
+
+function groupSummary(items, key, fallback = 'unknown') {
+  const groups = new Map()
+  for (const item of items) {
+    const name = String(item[key] || fallback)
+    groups.set(name, [...(groups.get(name) || []), item])
+  }
+
+  return [...groups.entries()]
+    .map(([name, groupItems]) => ({
+      name,
+      ...summarizeItems(groupItems),
+    }))
+    .sort((left, right) => right.completedCount - left.completedCount || left.name.localeCompare(right.name))
+}
+
+function questionGroupSummary(items, key, fallback = 'unknown') {
+  const groups = new Map()
+  for (const item of items) {
+    const name = String(item[key] || fallback)
+    groups.set(name, [...(groups.get(name) || []), item])
+  }
+
+  return [...groups.entries()]
+    .map(([name, groupItems]) => ({
+      name,
+      ...summarizeQuestions(groupItems),
+    }))
+    .sort((left, right) => right.questionCount - left.questionCount || left.name.localeCompare(right.name))
 }
 
 export function formatDuration(ms) {
@@ -23,9 +100,17 @@ export function formatDuration(ms) {
   return `${hours}h${String(remainingMinutes).padStart(2, '0')}m`
 }
 
-export function createRequestTracker({ now = () => Date.now(), previewChars = 80 } = {}) {
+export function createRequestTracker({
+  now = () => Date.now(),
+  previewChars = 80,
+  completedLimit = 50,
+  analyticsHistoryLimit = null,
+  store = null,
+} = {}) {
+  const startedAt = now()
   const requests = new Map()
   const aliases = new Map()
+  const completed = []
 
   function findRecord(id) {
     const key = aliases.get(id) || id
@@ -48,7 +133,11 @@ export function createRequestTracker({ now = () => Date.now(), previewChars = 80
       speaker: record.speaker,
       commandText: record.commandText,
       preview: preview(record.commandText, previewChars),
+      intent: record.intent,
+      complexity: record.complexity,
+      route: record.route,
       status: record.status,
+      stage: record.stage,
       progress: record.progress,
       progressCount: record.progressCount,
       createdAt: record.createdAt,
@@ -57,20 +146,35 @@ export function createRequestTracker({ now = () => Date.now(), previewChars = 80
     }
   }
 
+  function persist(recordOrSnapshot, eventType, message = '') {
+    if (!store?.saveRequest) return
+    store.saveRequest(recordOrSnapshot, eventType, message)
+  }
+
+  function applyInfo(record, info = {}) {
+    Object.assign(record, {
+      chatType: info.chatType || record.chatType,
+      topic: info.topic || info.roomTopic || record.topic,
+      speaker: info.speaker || record.speaker,
+      commandText: info.commandText || record.commandText,
+      intent: info.intent || record.intent,
+      complexity: info.complexity || record.complexity,
+      route: info.route || info.complexityRoute?.name || record.route,
+      stage: info.stage || record.stage,
+      updatedAt: now(),
+    })
+  }
+
   function register(id, info = {}) {
     if (!id) return null
 
     const existing = findRecord(id)
     if (existing) {
-      Object.assign(existing, {
-        chatType: info.chatType || existing.chatType,
-        topic: info.topic || info.roomTopic || existing.topic,
-        speaker: info.speaker || existing.speaker,
-        commandText: info.commandText || existing.commandText,
-        updatedAt: now(),
-      })
+      applyInfo(existing, info)
       addAlias(existing, id)
-      return snapshot(existing)
+      const item = snapshot(existing)
+      persist(item, 'register')
+      return item
     }
 
     const record = {
@@ -81,7 +185,11 @@ export function createRequestTracker({ now = () => Date.now(), previewChars = 80
       topic: info.topic || info.roomTopic || '',
       speaker: info.speaker || '',
       commandText: info.commandText || '',
+      intent: info.intent || '',
+      complexity: info.complexity || '',
+      route: info.route || info.complexityRoute?.name || '',
       status: 'queued',
+      stage: info.stage || 'received',
       progress: '',
       progressCount: 0,
       createdAt: now(),
@@ -90,7 +198,32 @@ export function createRequestTracker({ now = () => Date.now(), previewChars = 80
 
     requests.set(record.primaryId, record)
     aliases.set(id, record.primaryId)
-    return snapshot(record)
+    const item = snapshot(record)
+    persist(item, 'register')
+    return item
+  }
+
+  function update(id, info = {}) {
+    const record = findRecord(id)
+    if (!record) return null
+
+    applyInfo(record, info)
+    const item = snapshot(record)
+    persist(item, 'route')
+    return item
+  }
+
+  function markStage(id, stage, { status = '', eventType = '', message = '' } = {}) {
+    const record = findRecord(id)
+    if (!record) return null
+
+    record.stage = stage || record.stage
+    if (status) record.status = status
+    record.updatedAt = now()
+
+    const item = snapshot(record)
+    persist(item, eventType || stage || 'stage', message || stage || '')
+    return item
   }
 
   function link(sourceId, deliveryId) {
@@ -104,9 +237,12 @@ export function createRequestTracker({ now = () => Date.now(), previewChars = 80
 
     record.deliveryId = deliveryId
     record.status = 'accepted'
+    record.stage = 'accepted'
     record.updatedAt = now()
     addAlias(record, deliveryId)
-    return snapshot(record)
+    const item = snapshot(record)
+    persist(item, 'accepted', deliveryId)
+    return item
   }
 
   function progress(id, text) {
@@ -114,31 +250,56 @@ export function createRequestTracker({ now = () => Date.now(), previewChars = 80
     if (!record) return null
 
     record.status = 'progress'
+    record.stage = 'running'
     record.progress = preview(text, previewChars)
     record.progressCount += 1
     record.updatedAt = now()
-    return snapshot(record)
+    const item = snapshot(record)
+    persist(item, 'progress', item.progress)
+    return item
   }
 
-  function complete(id, result = 'done') {
+  function rememberCompletion(done) {
+    completed.unshift(done)
+    while (completed.length > completedLimit) completed.pop()
+  }
+
+  function analyticsItem(item) {
+    const { commandText, ...safeItem } = item
+    return safeItem
+  }
+
+  function finish(id, status, result) {
     const record = findRecord(id)
     if (!record) return null
 
+    const finishedAt = now()
     const done = {
       ...snapshot(record),
+      status,
+      stage: status === 'completed' ? 'done' : status,
       result,
-      durationMs: now() - record.createdAt,
+      durationMs: finishedAt - record.createdAt,
+      completedAt: finishedAt,
     }
 
     for (const alias of record.ids) aliases.delete(alias)
     requests.delete(record.primaryId)
+    rememberCompletion(done)
+    persist(done, status === 'completed' ? 'done' : status, result)
     return done
   }
 
+  function complete(id, result = 'done') {
+    return finish(id, 'completed', result)
+  }
+
   function fail(id, reason = 'failed') {
-    const done = complete(id, reason)
-    if (done) done.status = 'failed'
-    return done
+    return finish(id, 'failed', reason)
+  }
+
+  function cancel(id, reason = 'cancelled') {
+    return finish(id, 'cancelled', reason)
   }
 
   function listActive() {
@@ -172,20 +333,64 @@ export function createRequestTracker({ now = () => Date.now(), previewChars = 80
     return `[Hermes Progress] ${item.id} | ${scope} | ${item.speaker || '-'} | ${formatDuration(item.elapsedMs)} | ${item.progress || item.status}`
   }
 
+  function getAnalyticsSnapshot() {
+    const generatedAt = now()
+    const persistedCompleted = store?.listCompleted?.(
+      analyticsHistoryLimit ? { limit: analyticsHistoryLimit } : undefined
+    )
+    const completedItems = Array.isArray(persistedCompleted)
+      ? persistedCompleted
+      : completed.map((item) => analyticsItem({ ...item }))
+    const activeItems = listActive().map(analyticsItem)
+    const questionStats = store?.getQuestionStats?.()
+    const allKnownQuestionItems = [...completedItems, ...activeItems]
+    const summary = summarizeItems(completedItems)
+    const lastHourSince = generatedAt - 60 * 60 * 1000
+    const lastDaySince = generatedAt - 24 * 60 * 60 * 1000
+    const answeredItems = completedItems.filter((item) => item.status !== 'failed')
+
+    return {
+      generatedAt,
+      startedAt,
+      uptimeMs: generatedAt - startedAt,
+      activeCount: requests.size,
+      totalQuestionCount: questionStats?.totalQuestionCount ?? allKnownQuestionItems.length,
+      ...summary,
+      lastHourAnsweredCount: answeredItems.filter((item) => item.completedAt >= lastHourSince).length,
+      lastDayAnsweredCount: answeredItems.filter((item) => item.completedAt >= lastDaySince).length,
+      intentSummary: groupSummary(completedItems, 'intent'),
+      complexitySummary: groupSummary(completedItems, 'complexity'),
+      chatTypeSummary: groupSummary(completedItems, 'chatType'),
+      stageSummary: questionGroupSummary(allKnownQuestionItems, 'stage'),
+      speakerQuestionSummary: questionStats?.speakerQuestionSummary ?? questionGroupSummary(allKnownQuestionItems, 'speaker'),
+      active: activeItems,
+      recentCompleted: completedItems.slice(0, completedLimit),
+      recentFailed: completedItems.filter((item) => item.status === 'failed').slice(0, 20),
+      persistence: {
+        enabled: Boolean(store),
+        available: Boolean(store?.isAvailable?.()),
+      },
+    }
+  }
+
   return {
     register,
+    update,
+    markStage,
     link,
     progress,
     complete,
     fail,
+    cancel,
     listActive,
     formatActive,
     formatCompletion,
     formatProgress,
+    getAnalyticsSnapshot,
   }
 }
 
-export const requestTracker = createRequestTracker()
+export const requestTracker = createRequestTracker({ store: requestAnalyticsStore })
 
 let reporter = null
 

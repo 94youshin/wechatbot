@@ -21,6 +21,20 @@ const INTENTS = [
     instruction: '请结合上下文生成工作材料，要求正式、简洁，突出进展、成果、问题和计划。只用普通文本，不要使用 Markdown。',
   },
   {
+    name: 'file_analysis',
+    mode: 'chat',
+    contextLimit: 40,
+    pattern: /附件|文件|表格|excel|xlsx|xls|csv|pdf|docx|文档|截图|图片/i,
+    instruction: '请优先判断是否需要使用文件、表格、OCR、PDF 或文档解析工具。回答要基于附件路径或解析结果，避免编造文件内容。只用普通文本，不要使用 Markdown。',
+  },
+  {
+    name: 'planning',
+    mode: 'chat',
+    contextLimit: 80,
+    pattern: /方案|架构|设计|评估|对比|拆解|计划|风险|依赖|多系统|复杂|协同|优化思路/i,
+    instruction: '请按问题背景、可选方案、推荐路径、风险和下一步组织回答。只用普通文本，不要使用 Markdown。',
+  },
+  {
     name: 'engineering',
     mode: 'chat',
     contextLimit: 80,
@@ -36,13 +50,21 @@ const DEFAULT_INTENT = {
   instruction: '请用普通文本回答，不要使用 Markdown，可使用少量表情符号。若无法确定，不要生硬回答，可以说明缺少哪些信息。没有明确要求时，不要总结群消息或提取待办。',
 }
 
+const INTENT_BY_NAME = new Map([
+  ...INTENTS.map((intent) => [intent.name, intent]),
+  [DEFAULT_INTENT.name, DEFAULT_INTENT],
+])
+
 export function resolveIntent(text) {
   const value = String(text || '')
   return INTENTS.find((intent) => intent.pattern.test(value)) || DEFAULT_INTENT
+}
+
+export function getIntentByName(name) {
+  return INTENT_BY_NAME.get(name) || DEFAULT_INTENT
 }
 
 export function buildUserPrompt({ speaker, text, intent }) {
   const prefix = intent.name === 'chat' ? `${speaker} 提问：` : `${speaker} 请求：`
   return `${prefix}${text}\n${intent.instruction}`
 }
-

@@ -22,6 +22,7 @@ test('tracks one active Hermes request across local correlation id and delivery 
   assert.equal(active.length, 1)
   assert.equal(active[0].id, '1784011418814')
   assert.equal(active[0].status, 'accepted')
+  assert.equal(active[0].stage, 'accepted')
   assert.equal(active[0].elapsedMs, 2_000)
   assert.equal(active[0].preview, '查看 tapd m...')
 })
@@ -42,6 +43,7 @@ test('records Hermes progress without completing the active request', () => {
   const progress = tracker.progress('1784012436739', 'Working — 2 min — iteration 6/60, read_file')
 
   assert.equal(progress.status, 'progress')
+  assert.equal(progress.stage, 'running')
   assert.equal(progress.progressCount, 1)
   assert.match(tracker.formatActive(), /Hermes Active/)
   assert.match(tracker.formatActive(), /YBT-项目研发沟通/)
@@ -65,11 +67,60 @@ test('complete removes a Hermes request and returns a completion summary', () =>
   const done = tracker.complete('1784019999999', 'text')
 
   assert.equal(done.id, '1784019999999')
+  assert.equal(done.stage, 'done')
   assert.equal(done.durationMs, 125_000)
   assert.match(tracker.formatCompletion(done), /Hermes Done/)
   assert.match(tracker.formatCompletion(done), /2m05s/)
   assert.equal(tracker.listActive().length, 0)
   assert.equal(tracker.formatActive(), '')
+})
+
+test('analytics snapshot counts answered requests and average duration', () => {
+  let currentTime = 1_000
+  const tracker = createRequestTracker({ now: () => currentTime })
+
+  tracker.register('local-4', {
+    chatType: 'room',
+    topic: 'YBT-项目研发沟通',
+    speaker: '李四',
+    commandText: '定位一下接口超时',
+  })
+  currentTime = 31_000
+  tracker.complete('local-4', 'text delivered')
+
+  tracker.register('local-5', {
+    chatType: 'private',
+    topic: '私聊:杨进',
+    speaker: '杨进',
+    commandText: '总结一下这个文件',
+  })
+  currentTime = 91_000
+  tracker.complete('local-5', 'text delivered')
+
+  tracker.register('local-6', {
+    chatType: 'room',
+    topic: 'YBT-项目研发沟通',
+    speaker: '王五',
+    commandText: '查一下 bug',
+  })
+  currentTime = 101_000
+
+  const snapshot = tracker.getAnalyticsSnapshot()
+
+  assert.equal(snapshot.answeredCount, 2)
+  assert.equal(snapshot.totalQuestionCount, 3)
+  assert.equal(snapshot.completedCount, 2)
+  assert.equal(snapshot.activeCount, 1)
+  assert.equal(snapshot.averageDurationMs, 45_000)
+  assert.equal(snapshot.minDurationMs, 30_000)
+  assert.equal(snapshot.maxDurationMs, 60_000)
+  assert.equal(snapshot.recentCompleted.length, 2)
+  assert.equal(snapshot.active.length, 1)
+  assert.equal(snapshot.recentCompleted[0].commandText, undefined)
+  assert.equal(snapshot.active[0].commandText, undefined)
+  const yangjin = snapshot.speakerQuestionSummary.find((item) => item.name === '杨进')
+  assert.equal(yangjin.questionCount, 1)
+  assert.ok(snapshot.stageSummary.some((item) => item.name === 'received' && item.questionCount === 1))
 })
 
 test('formatDuration is stable for console summaries', () => {

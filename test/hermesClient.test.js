@@ -48,6 +48,8 @@ test('webhook payload requests callback response mode', async (t) => {
 
   assert.equal(reply.async, true)
   assert.equal(payload.agent.responseMode, 'callback')
+  assert.equal(payload.orchestration.enabled, false)
+  assert.equal(payload.orchestration.mode, 'single_agent')
   assert.equal(payload.callbackUrl, 'http://127.0.0.1:9444/hermes/callback')
   assert.match(payload.message, /CALLBACK_CORRELATION_ID: 11111111-1111-4111-8111-111111111111/)
 })
