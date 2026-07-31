@@ -34,6 +34,28 @@ function parseColumnNames(output) {
   )
 }
 
+function percentile(values, ratio) {
+  if (values.length === 0) return 0
+  const sorted = [...values].sort((left, right) => left - right)
+  const index = Math.ceil(sorted.length * ratio) - 1
+  return sorted[Math.max(0, Math.min(sorted.length - 1, index))]
+}
+
+function summarizeDurations(values) {
+  const durations = values
+    .map((value) => Number(value || 0))
+    .filter((value) => Number.isFinite(value))
+  const total = durations.reduce((sum, value) => sum + value, 0)
+
+  return {
+    averageDurationMs: durations.length > 0 ? Math.round(total / durations.length) : 0,
+    minDurationMs: durations.length > 0 ? Math.min(...durations) : 0,
+    maxDurationMs: durations.length > 0 ? Math.max(...durations) : 0,
+    p50DurationMs: percentile(durations, 0.5),
+    p90DurationMs: percentile(durations, 0.9),
+  }
+}
+
 export function createSqliteRequestAnalyticsStore({
   enabled = config.analytics.persistenceEnabled,
   dbPath = config.analytics.dbPath,
@@ -266,6 +288,189 @@ export function createSqliteRequestAnalyticsStore({
     })
   }
 
+  function getManagementStats({
+    generatedAt = Date.now(),
+    lastHourSince = generatedAt - 60 * 60 * 1000,
+    lastDaySince = generatedAt - 24 * 60 * 60 * 1000,
+    speakerLimit = 50,
+    roomLimit = 50,
+    stageLimit = 50,
+  } = {}) {
+    const safeSpeakerLimit = limitNumber(speakerLimit, 50)
+    const safeRoomLimit = limitNumber(roomLimit, 50)
+    const safeStageLimit = limitNumber(stageLimit, 50)
+
+    const stats = selectJson(`
+      SELECT json_object(
+        'totalQuestionCount', (SELECT COUNT(*) FROM requests),
+        'completedCount', (SELECT COUNT(*) FROM requests WHERE completed_at IS NOT NULL),
+        'answeredCount', (
+          SELECT COUNT(*)
+          FROM requests
+          WHERE completed_at IS NOT NULL AND status NOT IN ('failed', 'cancelled')
+        ),
+        'failedCount', (
+          SELECT COUNT(*)
+          FROM requests
+          WHERE completed_at IS NOT NULL AND status = 'failed'
+        ),
+        'lastHourAnsweredCount', (
+          SELECT COUNT(*)
+          FROM requests
+          WHERE completed_at IS NOT NULL
+            AND status NOT IN ('failed', 'cancelled')
+            AND completed_at >= ${sqlNumber(lastHourSince)}
+        ),
+        'lastDayAnsweredCount', (
+          SELECT COUNT(*)
+          FROM requests
+          WHERE completed_at IS NOT NULL
+            AND status NOT IN ('failed', 'cancelled')
+            AND completed_at >= ${sqlNumber(lastDaySince)}
+        ),
+        'complexAnsweredCount', (
+          SELECT COUNT(*)
+          FROM requests
+          WHERE completed_at IS NOT NULL
+            AND status NOT IN ('failed', 'cancelled')
+            AND complexity = 'complex'
+        ),
+        'roomCount', (SELECT COUNT(DISTINCT NULLIF(TRIM(topic), '')) FROM requests),
+        'speakerCount', (SELECT COUNT(DISTINCT NULLIF(TRIM(speaker), '')) FROM requests),
+        'speakerQuestionSummary', (
+          SELECT COALESCE(json_group_array(json_object(
+            'name', speaker_name,
+            'questionCount', question_count,
+            'answeredCount', answered_count,
+            'failedCount', failed_count,
+            'activeCount', active_count,
+            'averageDurationMs', COALESCE(average_duration_ms, 0)
+          )), '[]')
+          FROM (
+            SELECT
+              COALESCE(NULLIF(TRIM(speaker), ''), 'unknown') AS speaker_name,
+              COUNT(*) AS question_count,
+              SUM(CASE WHEN completed_at IS NOT NULL AND status NOT IN ('failed', 'cancelled') THEN 1 ELSE 0 END) AS answered_count,
+              SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed_count,
+              SUM(CASE WHEN completed_at IS NULL AND status NOT IN ('failed', 'cancelled') THEN 1 ELSE 0 END) AS active_count,
+              ROUND(AVG(CASE WHEN completed_at IS NOT NULL AND status NOT IN ('failed', 'cancelled') THEN duration_ms END)) AS average_duration_ms
+            FROM requests
+            GROUP BY speaker_name
+            ORDER BY question_count DESC, speaker_name ASC
+            LIMIT ${safeSpeakerLimit}
+          )
+        ),
+        'roomQuestionSummary', (
+          SELECT COALESCE(json_group_array(json_object(
+            'name', room_name,
+            'questionCount', question_count,
+            'answeredCount', answered_count,
+            'failedCount', failed_count,
+            'activeCount', active_count,
+            'averageDurationMs', COALESCE(average_duration_ms, 0)
+          )), '[]')
+          FROM (
+            SELECT
+              COALESCE(NULLIF(TRIM(topic), ''), 'unknown') AS room_name,
+              COUNT(*) AS question_count,
+              SUM(CASE WHEN completed_at IS NOT NULL AND status NOT IN ('failed', 'cancelled') THEN 1 ELSE 0 END) AS answered_count,
+              SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed_count,
+              SUM(CASE WHEN completed_at IS NULL AND status NOT IN ('failed', 'cancelled') THEN 1 ELSE 0 END) AS active_count,
+              ROUND(AVG(CASE WHEN completed_at IS NOT NULL AND status NOT IN ('failed', 'cancelled') THEN duration_ms END)) AS average_duration_ms
+            FROM requests
+            GROUP BY room_name
+            ORDER BY question_count DESC, room_name ASC
+            LIMIT ${safeRoomLimit}
+          )
+        ),
+        'stageSummary', (
+          SELECT COALESCE(json_group_array(json_object(
+            'name', stage_name,
+            'questionCount', question_count,
+            'answeredCount', answered_count,
+            'failedCount', failed_count,
+            'activeCount', active_count,
+            'averageDurationMs', COALESCE(average_duration_ms, 0)
+          )), '[]')
+          FROM (
+            SELECT
+              COALESCE(NULLIF(TRIM(stage), ''), NULLIF(status, ''), 'unknown') AS stage_name,
+              COUNT(*) AS question_count,
+              SUM(CASE WHEN completed_at IS NOT NULL AND status NOT IN ('failed', 'cancelled') THEN 1 ELSE 0 END) AS answered_count,
+              SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed_count,
+              SUM(CASE WHEN completed_at IS NULL AND status NOT IN ('failed', 'cancelled') THEN 1 ELSE 0 END) AS active_count,
+              ROUND(AVG(CASE WHEN completed_at IS NOT NULL AND status NOT IN ('failed', 'cancelled') THEN duration_ms END)) AS average_duration_ms
+            FROM requests
+            GROUP BY stage_name
+            ORDER BY question_count DESC, stage_name ASC
+            LIMIT ${safeStageLimit}
+          )
+        )
+      );
+    `, {
+      totalQuestionCount: 0,
+      completedCount: 0,
+      answeredCount: 0,
+      failedCount: 0,
+      lastHourAnsweredCount: 0,
+      lastDayAnsweredCount: 0,
+      complexAnsweredCount: 0,
+      roomCount: 0,
+      speakerCount: 0,
+      speakerQuestionSummary: [],
+      roomQuestionSummary: [],
+      stageSummary: [],
+    })
+
+    if (!stats) return null
+
+    const durations = selectJson(`
+      SELECT COALESCE(json_group_array(duration_ms), '[]')
+      FROM (
+        SELECT COALESCE(duration_ms, 0) AS duration_ms
+        FROM requests
+        WHERE completed_at IS NOT NULL
+          AND status NOT IN ('failed', 'cancelled')
+          AND duration_ms IS NOT NULL
+        ORDER BY duration_ms ASC
+      );
+    `, [])
+    const durationStats = summarizeDurations(Array.isArray(durations) ? durations : [])
+    const answeredCount = Number(stats.answeredCount || 0)
+    const completedCount = Number(stats.completedCount || 0)
+    const failedCount = Number(stats.failedCount || 0)
+    const complexAnsweredCount = Number(stats.complexAnsweredCount || 0)
+    const lastHourAnsweredCount = Number(stats.lastHourAnsweredCount || 0)
+    const lastDayAnsweredCount = Number(stats.lastDayAnsweredCount || 0)
+
+    return {
+      ...stats,
+      ...durationStats,
+      totalQuestionCount: Number(stats.totalQuestionCount || 0),
+      completedCount,
+      answeredCount,
+      failedCount,
+      lastHourAnsweredCount,
+      lastDayAnsweredCount,
+      complexAnsweredCount,
+      roomCount: Number(stats.roomCount || 0),
+      speakerCount: Number(stats.speakerCount || 0),
+      failureRate: completedCount > 0 ? failedCount / completedCount : 0,
+      effectiveness: {
+        successRate: completedCount > 0 ? answeredCount / completedCount : 1,
+        answeredCount,
+        failedCount,
+        completedCount,
+        lastHourAnsweredCount,
+        lastDayAnsweredCount,
+        complexAnsweredCount,
+        complexShare: answeredCount > 0 ? complexAnsweredCount / answeredCount : 0,
+        ...durationStats,
+        generatedAt,
+      },
+    }
+  }
+
   function isAvailable() {
     return ensureInitialized()
   }
@@ -274,6 +479,7 @@ export function createSqliteRequestAnalyticsStore({
     saveRequest,
     listCompleted,
     getQuestionStats,
+    getManagementStats,
     isAvailable,
   }
 }

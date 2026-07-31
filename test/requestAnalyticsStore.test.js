@@ -78,3 +78,72 @@ test('sqlite analytics store persists completed request summaries', { skip: hasS
   assert.match(events, /accepted/)
   assert.match(events, /done/)
 })
+
+test('sqlite management summaries use all persisted rows beyond history limit', { skip: hasSqlite ? false : 'sqlite3 not available' }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wechatbot-analytics-'))
+  const dbPath = path.join(dir, 'analytics.sqlite')
+  let currentTime = 1_000
+  const store = createSqliteRequestAnalyticsStore({
+    dbPath,
+    sqliteCommand: 'sqlite3',
+    historyLimit: 1,
+    logger: () => {},
+  })
+
+  const tracker = createRequestTracker({
+    now: () => currentTime,
+    previewChars: 20,
+    store,
+  })
+
+  tracker.register('old-1', {
+    chatType: 'room',
+    topic: '研发一群',
+    speaker: '杨进',
+    commandText: '查一下 TAPD 需求状态',
+  })
+  tracker.update('old-1', {
+    intent: 'engineering',
+    complexity: 'complex',
+    route: 'engineering',
+  })
+  currentTime = 11_000
+  tracker.complete('old-1', 'text delivered')
+
+  currentTime = 21_000
+  tracker.register('new-1', {
+    chatType: 'room',
+    topic: '研发二群',
+    speaker: '李四',
+    commandText: '总结一下群消息',
+  })
+  tracker.update('new-1', {
+    intent: 'summary',
+    complexity: 'simple',
+    route: 'simple',
+  })
+  currentTime = 41_000
+  tracker.complete('new-1', 'text delivered')
+
+  currentTime = 51_000
+  const reloadedTracker = createRequestTracker({
+    now: () => currentTime,
+    store: createSqliteRequestAnalyticsStore({
+      dbPath,
+      sqliteCommand: 'sqlite3',
+      historyLimit: 1,
+      logger: () => {},
+    }),
+  })
+  const snapshot = reloadedTracker.getAnalyticsSnapshot()
+
+  assert.equal(snapshot.recentCompleted.length, 1)
+  assert.equal(snapshot.totalQuestionCount, 2)
+  assert.equal(snapshot.answeredCount, 2)
+  assert.equal(snapshot.roomCount, 2)
+  assert.equal(snapshot.speakerCount, 2)
+  assert.ok(snapshot.roomQuestionSummary.some((item) => item.name === '研发一群' && item.questionCount === 1))
+  assert.ok(snapshot.roomQuestionSummary.some((item) => item.name === '研发二群' && item.questionCount === 1))
+  assert.equal(snapshot.effectiveness.answeredCount, 2)
+  assert.equal(snapshot.effectiveness.lastDayAnsweredCount, 2)
+})

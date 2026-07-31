@@ -60,7 +60,7 @@ function summarizeQuestions(items) {
 function groupSummary(items, key, fallback = 'unknown') {
   const groups = new Map()
   for (const item of items) {
-    const name = String(item[key] || fallback)
+    const name = String(item[key] ?? '').trim() || fallback
     groups.set(name, [...(groups.get(name) || []), item])
   }
 
@@ -75,7 +75,7 @@ function groupSummary(items, key, fallback = 'unknown') {
 function questionGroupSummary(items, key, fallback = 'unknown') {
   const groups = new Map()
   for (const item of items) {
-    const name = String(item[key] || fallback)
+    const name = String(item[key] ?? '').trim() || fallback
     groups.set(name, [...(groups.get(name) || []), item])
   }
 
@@ -369,6 +369,13 @@ export function createRequestTracker({
 
   function getAnalyticsSnapshot() {
     const generatedAt = now()
+    const lastHourSince = generatedAt - 60 * 60 * 1000
+    const lastDaySince = generatedAt - 24 * 60 * 60 * 1000
+    const managementStats = store?.getManagementStats?.({
+      generatedAt,
+      lastHourSince,
+      lastDaySince,
+    })
     const persistedCompleted = store?.listCompleted?.(
       analyticsHistoryLimit ? { limit: analyticsHistoryLimit } : undefined
     )
@@ -378,9 +385,20 @@ export function createRequestTracker({
     const activeItems = listActive().map(analyticsItem)
     const questionStats = store?.getQuestionStats?.()
     const allKnownQuestionItems = [...completedItems, ...activeItems]
-    const summary = summarizeItems(completedItems)
-    const lastHourSince = generatedAt - 60 * 60 * 1000
-    const lastDaySince = generatedAt - 24 * 60 * 60 * 1000
+    const limitedSummary = summarizeItems(completedItems)
+    const summary = managementStats
+      ? {
+          answeredCount: managementStats.answeredCount,
+          failedCount: managementStats.failedCount,
+          completedCount: managementStats.completedCount,
+          averageDurationMs: managementStats.averageDurationMs,
+          minDurationMs: managementStats.minDurationMs,
+          maxDurationMs: managementStats.maxDurationMs,
+          p50DurationMs: managementStats.p50DurationMs,
+          p90DurationMs: managementStats.p90DurationMs,
+          failureRate: managementStats.failureRate,
+        }
+      : limitedSummary
     const answeredItems = completedItems.filter((item) => item.completedAt && !['failed', 'cancelled'].includes(item.status))
     const lastHourAnsweredCount = answeredItems.filter((item) => item.completedAt >= lastHourSince).length
     const lastDayAnsweredCount = answeredItems.filter((item) => item.completedAt >= lastDaySince).length
@@ -390,15 +408,15 @@ export function createRequestTracker({
       startedAt,
       uptimeMs: generatedAt - startedAt,
       activeCount: requests.size,
-      totalQuestionCount: questionStats?.totalQuestionCount ?? allKnownQuestionItems.length,
+      totalQuestionCount: managementStats?.totalQuestionCount ?? questionStats?.totalQuestionCount ?? allKnownQuestionItems.length,
       ...summary,
-      lastHourAnsweredCount,
-      lastDayAnsweredCount,
-      roomQuestionSummary: questionGroupSummary(allKnownQuestionItems, 'topic'),
-      roomCount: countDistinct(allKnownQuestionItems, 'topic'),
-      speakerCount: countDistinct(allKnownQuestionItems, 'speaker'),
+      lastHourAnsweredCount: managementStats?.lastHourAnsweredCount ?? lastHourAnsweredCount,
+      lastDayAnsweredCount: managementStats?.lastDayAnsweredCount ?? lastDayAnsweredCount,
+      roomQuestionSummary: managementStats?.roomQuestionSummary ?? questionGroupSummary(allKnownQuestionItems, 'topic'),
+      roomCount: managementStats?.roomCount ?? countDistinct(allKnownQuestionItems, 'topic'),
+      speakerCount: managementStats?.speakerCount ?? countDistinct(allKnownQuestionItems, 'speaker'),
       slowRequests: listSlowRequests(completedItems),
-      effectiveness: buildEffectiveness({
+      effectiveness: managementStats?.effectiveness ?? buildEffectiveness({
         summary,
         answeredItems,
         generatedAt,
@@ -408,8 +426,8 @@ export function createRequestTracker({
       intentSummary: groupSummary(completedItems, 'intent'),
       complexitySummary: groupSummary(completedItems, 'complexity'),
       chatTypeSummary: groupSummary(completedItems, 'chatType'),
-      stageSummary: questionGroupSummary(allKnownQuestionItems, 'stage'),
-      speakerQuestionSummary: questionStats?.speakerQuestionSummary ?? questionGroupSummary(allKnownQuestionItems, 'speaker'),
+      stageSummary: managementStats?.stageSummary ?? questionGroupSummary(allKnownQuestionItems, 'stage'),
+      speakerQuestionSummary: managementStats?.speakerQuestionSummary ?? questionStats?.speakerQuestionSummary ?? questionGroupSummary(allKnownQuestionItems, 'speaker'),
       active: activeItems,
       recentCompleted: completedItems.slice(0, completedLimit),
       recentFailed: completedItems.filter((item) => item.status === 'failed').slice(0, 20),

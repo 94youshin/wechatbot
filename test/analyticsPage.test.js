@@ -111,6 +111,7 @@ test('renders analytics page with answered count and average duration', () => {
   assert.match(html, /群使用横向对比/)
   assert.match(html, /成员使用情况/)
   assert.match(html, /弱监控/)
+  assert.match(html, /生命周期/)
   assert.match(html, /研发一群/)
   assert.match(html, /研发二群/)
   assert.match(html, /覆盖群数/)

@@ -89,6 +89,23 @@ function renderMemberRows(items) {
   `).join('')
 }
 
+function renderLifecycleRows(items) {
+  if (!items.length) {
+    return '<tr><td colspan="6" class="empty">暂无生命周期数据</td></tr>'
+  }
+
+  return items.map((item) => `
+    <tr>
+      <td class="strong">${escapeHtml(item.name || 'unknown')}</td>
+      <td>${escapeHtml(item.questionCount || 0)}</td>
+      <td>${escapeHtml(item.answeredCount || 0)}</td>
+      <td>${escapeHtml(item.activeCount || 0)}</td>
+      <td>${escapeHtml(item.failedCount || 0)}</td>
+      <td>${escapeHtml(formatDuration(item.averageDurationMs))}</td>
+    </tr>
+  `).join('')
+}
+
 function renderSummaryRows(label, items) {
   if (!items.length) {
     return `<tr><td>${escapeHtml(label)}</td><td colspan="8" class="empty">暂无数据</td></tr>`
@@ -394,6 +411,13 @@ export function renderAnalyticsPage(snapshot) {
       font-size: 12px;
       line-height: 1.4;
     }
+    h3 {
+      margin: 0 0 10px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.35;
+      font-weight: 680;
+    }
     .table-wrap {
       overflow-x: auto;
     }
@@ -604,6 +628,23 @@ export function renderAnalyticsPage(snapshot) {
       </div>
       <div class="monitor-grid">
         <div class="table-wrap">
+          <h3>生命周期</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>阶段</th>
+                <th>提问数</th>
+                <th>已解答</th>
+                <th>处理中</th>
+                <th>失败</th>
+                <th>平均响应</th>
+              </tr>
+            </thead>
+            <tbody>${renderLifecycleRows(safeItems(snapshot.stageSummary))}</tbody>
+          </table>
+        </div>
+        <div class="table-wrap">
+          <h3>慢请求样本</h3>
           <table>
             <thead>
               <tr>

@@ -131,6 +131,25 @@ test('analytics snapshot counts answered requests and average duration', () => {
   assert.ok(snapshot.stageSummary.some((item) => item.name === 'received' && item.questionCount === 1))
 })
 
+test('analytics grouping names trim blank topic and speaker values', () => {
+  let currentTime = 1_000
+  const tracker = createRequestTracker({ now: () => currentTime })
+
+  tracker.register('local-blank', {
+    chatType: 'room',
+    topic: '   ',
+    speaker: '   ',
+    commandText: '你好',
+  })
+  currentTime = 2_000
+  tracker.complete('local-blank', 'text delivered')
+
+  const snapshot = tracker.getAnalyticsSnapshot()
+
+  assert.equal(snapshot.roomQuestionSummary[0].name, 'unknown')
+  assert.equal(snapshot.speakerQuestionSummary[0].name, 'unknown')
+})
+
 test('formatDuration is stable for console summaries', () => {
   assert.equal(formatDuration(900), '0s')
   assert.equal(formatDuration(12_400), '12s')
